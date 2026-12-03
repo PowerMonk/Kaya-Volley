@@ -2,43 +2,141 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kaya_volley/app/kaya_theme.dart';
 import 'package:kaya_volley/features/live_match/live_match_screen.dart';
+import 'package:kaya_volley/features/live_match/match_stats_screen.dart';
 
 void main() {
-  testWidgets('records a quick event and updates the score', (tester) async {
-    tester.view.physicalSize = const Size(1280, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets('court tap places a marker without awarding a point', (
+    tester,
+  ) async {
+    _useViewport(tester, const Size(1280, 800));
+    await _pumpLiveMatch(tester);
 
-    await tester.pumpWidget(
-      MaterialApp(theme: KayaTheme.light(), home: const LiveMatchScreen()),
-    );
-
-    expect(find.text('12'), findsOneWidget);
+    // Choosing an event before placing a marker is intentionally a no-op.
     await tester.tap(find.byKey(const ValueKey('event-kill')));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    expect(_score(tester, 'kaya-score', '12'), findsOneWidget);
 
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('kaya-score')),
-        matching: find.text('13'),
-      ),
-      findsOneWidget,
+    final court = tester.getRect(find.byKey(const ValueKey('court-surface')));
+    await tester.tapAt(
+      Offset(court.left + court.width * 0.20, court.top + court.height * 0.62),
     );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.byKey(const ValueKey('pending-ball-marker')), findsOneWidget);
+    expect(_score(tester, 'kaya-score', '12'), findsOneWidget);
+    expect(_score(tester, 'rival-score', '10'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('marked court half determines which team scored', (tester) async {
+    _useViewport(tester, const Size(1280, 800));
+    await _pumpLiveMatch(tester);
+
+    await _tapCourt(tester, x: 0.23, y: 0.61);
+    expect(find.byKey(const ValueKey('pending-ball-marker')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('event-kill')));
+    await tester.pumpAndSettle();
+
+    expect(_score(tester, 'kaya-score', '12'), findsOneWidget);
+    expect(_score(tester, 'rival-score', '11'), findsOneWidget);
+    expect(find.byKey(const ValueKey('pending-ball-marker')), findsNothing);
+
+    await _tapCourt(tester, x: 0.77, y: 0.61);
+    await tester.tap(find.byKey(const ValueKey('event-kill')));
+    await tester.pumpAndSettle();
+    expect(_score(tester, 'kaya-score', '13'), findsOneWidget);
+    expect(_score(tester, 'rival-score', '11'), findsOneWidget);
+    expect(find.textContaining('Kaya · Kill'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'non-scoring play logs a selected player without changing score',
+    (tester) async {
+      _useViewport(tester, const Size(1280, 800));
+      await _pumpLiveMatch(tester);
+
+      await tester.tap(find.byKey(const ValueKey('select-player-4')));
+      await tester.pump();
+      await _tapCourt(tester, x: 0.22, y: 0.61);
+      await tester.tap(find.byKey(const ValueKey('event-pass')));
+      await tester.pumpAndSettle();
+
+      expect(_score(tester, 'kaya-score', '12'), findsOneWidget);
+      expect(_score(tester, 'rival-score', '10'), findsOneWidget);
+      expect(find.textContaining('Pass · Valeria'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('generic point actions explicitly award their named side', (
+    tester,
+  ) async {
+    _useViewport(tester, const Size(1280, 800));
+    await _pumpLiveMatch(tester);
+
+    await _tapCourt(tester, x: 0.77, y: 0.62);
+    await tester.tap(find.byKey(const ValueKey('event-rivalPoint')));
+    await tester.pumpAndSettle();
+
+    expect(_score(tester, 'kaya-score', '12'), findsOneWidget);
+    expect(_score(tester, 'rival-score', '11'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('selected player enables events without a court marker', (
+    tester,
+  ) async {
+    _useViewport(tester, const Size(1280, 800));
+    await _pumpLiveMatch(tester);
+
+    await tester.tap(find.byKey(const ValueKey('select-player-4')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('event-block')));
+    await tester.pumpAndSettle();
+
+    expect(_score(tester, 'kaya-score', '13'), findsOneWidget);
+    expect(find.textContaining('Kaya · Block · Valeria'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('selected player can be credited on an explicit rival point', (
+    tester,
+  ) async {
+    _useViewport(tester, const Size(1280, 800));
+    await _pumpLiveMatch(tester);
+
+    await tester.tap(find.byKey(const ValueKey('select-player-4')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('event-rivalPoint')));
+    await tester.pumpAndSettle();
+
+    expect(_score(tester, 'rival-score', '11'), findsOneWidget);
+    expect(find.textContaining('Rival · Rival +1 · Valeria'), findsOneWidget);
+  });
+
+  testWidgets('undo removes a pending marker without changing score', (
+    tester,
+  ) async {
+    _useViewport(tester, const Size(1280, 800));
+    await _pumpLiveMatch(tester);
+
+    await _tapCourt(tester, x: 0.24, y: 0.62);
+    expect(find.byKey(const ValueKey('pending-ball-marker')), findsOneWidget);
+    await tester.tap(find.byTooltip('Undo last action'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('pending-ball-marker')), findsNothing);
+    expect(_score(tester, 'kaya-score', '12'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('rotation advances the lineup with a visible rotation state', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1280, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    await tester.pumpWidget(
-      MaterialApp(theme: KayaTheme.light(), home: const LiveMatchScreen()),
-    );
+    _useViewport(tester, const Size(1280, 800));
+    await _pumpLiveMatch(tester);
 
     expect(find.text('ROTATION 1'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('rotate-lineup')));
@@ -46,39 +144,164 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
 
     expect(find.text('ROTATION 2'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('insights are opened only from the coach action', (tester) async {
-    tester.view.physicalSize = const Size(1280, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets('stats navigate to a categorized full screen', (tester) async {
+    _useViewport(tester, const Size(1280, 800));
+    await _pumpLiveMatch(tester);
 
-    await tester.pumpWidget(
-      MaterialApp(theme: KayaTheme.light(), home: const LiveMatchScreen()),
-    );
-
-    expect(find.text('Match opportunities'), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('open-insights')));
+    expect(find.byType(MatchStatsScreen), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('open-stats')));
     await tester.pumpAndSettle();
+    expect(find.byType(MatchStatsScreen), findsOneWidget);
+    expect(find.text('MATCH OBSERVATIONS'), findsOneWidget);
+    expect(find.text('Reception is turning into points'), findsOneWidget);
 
-    expect(find.text('Match opportunities'), findsOneWidget);
-    expect(find.text('SAMPLE DATA'), findsOneWidget);
+    await tester.tap(find.text('PLAYERS'));
+    await tester.pumpAndSettle();
+    expect(find.text('Valeria · #4'), findsOneWidget);
   });
 
-  testWidgets('compact landscape layout fits a phone viewport', (tester) async {
-    tester.view.physicalSize = const Size(667, 375);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    await tester.pumpWidget(
-      MaterialApp(theme: KayaTheme.light(), home: const LiveMatchScreen()),
-    );
+  testWidgets('phone landscape uses a 75-percent court and right icon rail', (
+    tester,
+  ) async {
+    _useViewport(tester, const Size(667, 375));
+    await _pumpLiveMatch(tester);
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('rotate-lineup')), findsOneWidget);
-    expect(find.byKey(const ValueKey('open-insights')), findsOneWidget);
+    final court = tester.getRect(find.byKey(const ValueKey('court-surface')));
+    final rail = tester.getRect(find.byKey(const ValueKey('event-rail-phone')));
+    expect(rail.left, greaterThanOrEqualTo(court.right));
+    expect(court.width, greaterThanOrEqualTo(667 * 0.75));
+    final eventGrid = tester.widget<GridView>(
+      find.byKey(const ValueKey('event-grid-phoneRail')),
+    );
+    expect(
+      (eventGrid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount)
+          .crossAxisCount,
+      2,
+    );
+    expect(find.byKey(const ValueKey('event-grid-phoneRail')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'phone layout toggle switches between rail and scrollable court',
+    (tester) async {
+      _useViewport(tester, const Size(667, 375));
+      await _pumpLiveMatch(tester);
+
+      await tester.tap(find.byKey(const ValueKey('toggle-court-layout')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('phone-full-court-scroll')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('event-rail-phone')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('event-bar-full-court')),
+        findsOneWidget,
+      );
+      final fullCourtGrid = tester.widget<GridView>(
+        find.byKey(const ValueKey('event-grid-fullCourtBar')),
+      );
+      expect(
+        (fullCourtGrid.gridDelegate
+                as SliverGridDelegateWithFixedCrossAxisCount)
+            .crossAxisCount,
+        6,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('toggle-court-layout')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('event-rail-phone')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('iPad mini landscape puts the court above the event bar', (
+    tester,
+  ) async {
+    _useViewport(tester, const Size(1024, 768));
+    await _pumpLiveMatch(tester);
+    await tester.pumpAndSettle();
+
+    final court = tester.getRect(find.byKey(const ValueKey('court-panel')));
+    final eventBar = tester.getRect(
+      find.byKey(const ValueKey('event-bar-bottom')),
+    );
+    expect(eventBar.top, greaterThanOrEqualTo(court.bottom));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('phone stats fit the compact viewport', (tester) async {
+    const phoneSize = Size(667, 375);
+    _useViewport(tester, phoneSize);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KayaTheme.light(),
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: phoneSize,
+            textScaler: TextScaler.linear(1.2),
+          ),
+          child: const LiveMatchScreen(),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('open-stats')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ROTATIONS'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Rotation 5 is under pressure'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('large tablet stats cards are capped to half screen height', (
+    tester,
+  ) async {
+    const tabletSize = Size(1848, 1200);
+    _useViewport(tester, tabletSize);
+    await _pumpLiveMatch(tester);
+    await tester.tap(find.byKey(const ValueKey('open-stats')));
+    await tester.pumpAndSettle();
+
+    final card = tester.getRect(
+      find.byKey(
+        const ValueKey('observation-card-Reception is turning into points'),
+      ),
+    );
+    expect(card.height, lessThanOrEqualTo(tabletSize.height * 0.5));
     expect(tester.takeException(), isNull);
   });
 }
+
+void _useViewport(WidgetTester tester, Size size) {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+Future<void> _pumpLiveMatch(WidgetTester tester) async {
+  await tester.pumpWidget(
+    MaterialApp(theme: KayaTheme.light(), home: const LiveMatchScreen()),
+  );
+}
+
+Future<void> _tapCourt(
+  WidgetTester tester, {
+  required double x,
+  required double y,
+}) async {
+  final court = tester.getRect(find.byKey(const ValueKey('court-surface')));
+  await tester.tapAt(
+    Offset(court.left + court.width * x, court.top + court.height * y),
+  );
+  await tester.pump();
+}
+
+Finder _score(WidgetTester tester, String key, String value) =>
+    find.descendant(of: find.byKey(ValueKey(key)), matching: find.text(value));

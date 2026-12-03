@@ -11,9 +11,11 @@ flutter run
 ```
 
 The current build is a UI-only prototype with mock match data. It includes a
-live score, a tappable lineup, animated rotation, quick event logging, undo,
-and a manually opened sample insights panel. Match changes are in memory and
-reset when the app restarts.
+live score, a wood-finish court, animated rotation, a pending volleyball marker,
+player selection, a compact phone event rail with a full-court toggle, undo, and
+a separate categorized match observations screen. A court tap only places a
+marker; event selection determines whether and for whom the score changes.
+Match changes are in memory and reset when the app restarts.
 
 ## Orientation
 
@@ -26,3 +28,6 @@ phone and wider tablet layouts.
 See [`docs/design-language.md`](docs/design-language.md) for the initial visual
 and interaction language. It is an experimental starting point and can evolve
 as Kaya's product direction develops.
+
+Primary physical UI test devices are recorded in
+[`docs/test-devices.md`](docs/test-devices.md).

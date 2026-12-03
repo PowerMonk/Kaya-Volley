@@ -9,8 +9,10 @@ abstract final class KayaColors {
   static const line = Color(0xFFEADFE7);
   static const blue = Color(0xFF4D61E8);
   static const blueSoft = Color(0xFFE9ECFF);
-  static const court = Color(0xFFB99FEB);
-  static const courtDeep = Color(0xFFAA8EE2);
+  static const courtWoodLight = Color(0xFFD9A66C);
+  static const courtWood = Color(0xFFC58A51);
+  static const courtWoodDark = Color(0xFFB9783E);
+  static const courtLine = Color(0xFFFFF8EC);
   static const orange = Color(0xFFF1744E);
   static const olive = Color(0xFF788E35);
   static const green = Color(0xFF25856E);

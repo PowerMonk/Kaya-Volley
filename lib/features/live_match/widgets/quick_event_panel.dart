@@ -3,14 +3,22 @@ import 'package:flutter/material.dart';
 import '../../../app/kaya_theme.dart';
 import '../models/live_match.dart';
 
+enum EventPadLayout { phoneRail, sidePanel, bottomBar, fullCourtBar }
+
 class QuickEventPanel extends StatelessWidget {
   const QuickEventPanel({
+    required this.layout,
     required this.lastEvent,
+    required this.pendingPlay,
+    required this.selectedPlayerName,
     required this.onEventSelected,
     super.key,
   });
 
+  final EventPadLayout layout;
   final MatchEvent? lastEvent;
+  final bool pendingPlay;
+  final String? selectedPlayerName;
   final ValueChanged<MatchEventType> onEventSelected;
 
   static const _events = <MatchEventType>[
@@ -23,67 +31,95 @@ class QuickEventPanel extends StatelessWidget {
     MatchEventType.set,
     MatchEventType.attackError,
     MatchEventType.serveError,
-    MatchEventType.opponentPoint,
+    MatchEventType.kayaPoint,
+    MatchEventType.rivalPoint,
   ];
 
   @override
   Widget build(BuildContext context) {
-    final compact = MediaQuery.sizeOf(context).width < 900;
-
+    final bottomBar =
+        layout == EventPadLayout.bottomBar ||
+        layout == EventPadLayout.fullCourtBar;
+    final phoneRail = layout == EventPadLayout.phoneRail;
     return Container(
-      padding: EdgeInsets.all(compact ? 10 : KayaSpace.md),
-      decoration: _panelDecoration(),
+      key: ValueKey(switch (layout) {
+        EventPadLayout.bottomBar => 'event-bar-bottom',
+        EventPadLayout.fullCourtBar => 'event-bar-full-court',
+        EventPadLayout.phoneRail => 'event-rail-phone',
+        EventPadLayout.sidePanel => 'event-panel-side',
+      }),
+      padding: EdgeInsets.all(
+        phoneRail
+            ? 5
+            : bottomBar
+            ? 7
+            : KayaSpace.md,
+      ),
+      decoration: _panelDecoration(phoneRail: phoneRail, bottomBar: bottomBar),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final headingHeight = compact ? 28.0 : 34.0;
-          final gridGap = compact ? 6.0 : 8.0;
-          final availableForTiles =
-              constraints.maxHeight - headingHeight - (compact ? 7 : 10);
-          final tileHeight = ((availableForTiles - 4 * gridGap) / 5)
-              .clamp(compact ? 38.0 : 46.0, 68.0)
+          final columns = switch (layout) {
+            EventPadLayout.bottomBar => 4,
+            EventPadLayout.fullCourtBar => 6,
+            EventPadLayout.phoneRail || EventPadLayout.sidePanel => 2,
+          };
+          final rows = (_events.length / columns).ceil();
+          final showHeading =
+              !phoneRail && (!bottomBar || constraints.maxHeight > 136);
+          final headingHeight = phoneRail
+              ? 0.0
+              : bottomBar
+              ? 18.0
+              : 32.0;
+          final headingGap = showHeading ? (bottomBar ? 5.0 : 8.0) : 0.0;
+          final gridGap = phoneRail
+              ? 4.0
+              : bottomBar
+              ? 5.0
+              : 8.0;
+          final availableForGrid =
+              constraints.maxHeight -
+              (showHeading ? headingHeight + headingGap : 0);
+          final tileHeight = ((availableForGrid - gridGap * (rows - 1)) / rows)
+              .clamp(
+                bottomBar || phoneRail ? 34.0 : 44.0,
+                bottomBar
+                    ? 60.0
+                    : phoneRail
+                    ? 48.0
+                    : 72.0,
+              )
               .toDouble();
+          final phoneCellWidth = (constraints.maxWidth - gridGap) / columns;
+          final iconOnly = phoneRail && phoneCellWidth < 62;
 
           return Column(
             children: [
-              SizedBox(
-                height: headingHeight,
-                child: Row(
-                  children: [
-                    const Expanded(child: _QuickEntryHeading(compact: true)),
-                    if (lastEvent != null)
-                      Flexible(
-                        child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 190),
-                          switchInCurve: Curves.easeOutCubic,
-                          transitionBuilder: (child, animation) =>
-                              FadeTransition(
-                                opacity: animation,
-                                child: SlideTransition(
-                                  position: Tween<Offset>(
-                                    begin: const Offset(0, 0.12),
-                                    end: Offset.zero,
-                                  ).animate(animation),
-                                  child: child,
-                                ),
-                              ),
-                          child: _LastEventLabel(
-                            event: lastEvent!,
-                            key: ValueKey(lastEvent!.recordedAt),
-                          ),
+              if (showHeading) ...[
+                SizedBox(
+                  height: headingHeight,
+                  child: bottomBar
+                      ? _BottomBarHeading(
+                          pendingPlay: pendingPlay,
+                          selectedPlayerName: selectedPlayerName,
+                        )
+                      : _SidePanelHeading(
+                          pendingPlay: pendingPlay,
+                          selectedPlayerName: selectedPlayerName,
+                          lastEvent: lastEvent,
                         ),
-                      ),
-                  ],
                 ),
-              ),
-              SizedBox(height: compact ? 7 : 10),
+                SizedBox(height: headingGap),
+              ],
               SizedBox(
-                height: tileHeight * 5 + gridGap * 4,
+                height: tileHeight * rows + gridGap * (rows - 1),
                 child: GridView.builder(
+                  key: ValueKey('event-grid-${layout.name}'),
                   padding: EdgeInsets.zero,
                   physics: const NeverScrollableScrollPhysics(),
                   itemCount: _events.length,
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
+                    crossAxisCount: columns,
                     mainAxisExtent: tileHeight,
                     crossAxisSpacing: gridGap,
                     mainAxisSpacing: gridGap,
@@ -92,7 +128,19 @@ class QuickEventPanel extends StatelessWidget {
                     final event = _events[index];
                     return _EventButton(
                       event: event,
-                      onTap: () => onEventSelected(event),
+                      enabled:
+                          pendingPlay ||
+                          selectedPlayerName != null ||
+                          event.isExplicitPoint,
+                      pendingPlay: pendingPlay,
+                      iconOnly: iconOnly,
+                      layout: layout,
+                      onTap:
+                          pendingPlay ||
+                              selectedPlayerName != null ||
+                              event.isExplicitPoint
+                          ? () => onEventSelected(event)
+                          : null,
                     );
                   },
                 ),
@@ -106,24 +154,100 @@ class QuickEventPanel extends StatelessWidget {
   }
 }
 
-class _QuickEntryHeading extends StatelessWidget {
-  const _QuickEntryHeading({required this.compact});
+class _SidePanelHeading extends StatelessWidget {
+  const _SidePanelHeading({
+    required this.pendingPlay,
+    required this.selectedPlayerName,
+    required this.lastEvent,
+  });
 
-  final bool compact;
+  final bool pendingPlay;
+  final String? selectedPlayerName;
+  final MatchEvent? lastEvent;
 
   @override
   Widget build(BuildContext context) {
     return Row(
       children: [
-        const Icon(Icons.bolt_rounded, color: KayaColors.orange, size: 16),
+        Icon(
+          pendingPlay
+              ? Icons.sports_volleyball_rounded
+              : Icons.touch_app_rounded,
+          color: pendingPlay ? KayaColors.orange : KayaColors.muted,
+          size: 16,
+        ),
         const SizedBox(width: 5),
         Text(
-          compact ? 'QUICK ENTRY' : 'QUICK EVENT ENTRY',
+          pendingPlay
+              ? 'CHOOSE EVENT'
+              : selectedPlayerName != null
+              ? 'PLAYER SELECTED · CHOOSE EVENT'
+              : 'TAP COURT TO MARK',
           style: const TextStyle(
             color: KayaColors.ink,
-            fontSize: 10,
+            fontSize: 9,
             fontWeight: FontWeight.w900,
-            letterSpacing: 1,
+            letterSpacing: 0.65,
+          ),
+        ),
+        const Spacer(),
+        if (selectedPlayerName != null)
+          _EventStatusChip(label: selectedPlayerName!, color: KayaColors.blue)
+        else if (!pendingPlay && lastEvent != null)
+          Flexible(child: _LastEventLabel(event: lastEvent!)),
+      ],
+    );
+  }
+}
+
+class _BottomBarHeading extends StatelessWidget {
+  const _BottomBarHeading({
+    required this.pendingPlay,
+    required this.selectedPlayerName,
+  });
+
+  final bool pendingPlay;
+  final String? selectedPlayerName;
+
+  @override
+  Widget build(BuildContext context) {
+    final instruction = !pendingPlay && selectedPlayerName == null
+        ? 'TAP COURT TO PLACE MARKER'
+        : selectedPlayerName == null
+        ? 'MARKER READY · CHOOSE EVENT'
+        : pendingPlay
+        ? 'MARKER READY · ${selectedPlayerName!.toUpperCase()}'
+        : 'PLAYER SELECTED · ${selectedPlayerName!.toUpperCase()}';
+    return Row(
+      children: [
+        Icon(
+          pendingPlay
+              ? Icons.sports_volleyball_rounded
+              : Icons.touch_app_rounded,
+          color: pendingPlay ? KayaColors.orange : KayaColors.muted,
+          size: 14,
+        ),
+        const SizedBox(width: 5),
+        Expanded(
+          child: Text(
+            instruction,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: KayaColors.ink,
+              fontSize: 9,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 0.5,
+            ),
+          ),
+        ),
+        const Text(
+          'SCORE CHANGES ON EVENT',
+          style: TextStyle(
+            color: KayaColors.muted,
+            fontSize: 7,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.25,
           ),
         ),
       ],
@@ -132,24 +256,27 @@ class _QuickEntryHeading extends StatelessWidget {
 }
 
 class _LastEventLabel extends StatelessWidget {
-  const _LastEventLabel({required this.event, super.key});
+  const _LastEventLabel({required this.event});
 
   final MatchEvent event;
 
   @override
   Widget build(BuildContext context) {
     final playerName = playerNameForNumber(event.playerNumber);
+    final side = switch (event.scoringSide) {
+      ScoringSide.kaya => 'Kaya',
+      ScoringSide.rival => 'Rival',
+      null => null,
+    };
+    final summary = [?side, event.type.label, ?playerName].join(' · ');
     return Container(
-      key: key,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
         color: KayaColors.canvas,
         borderRadius: BorderRadius.circular(10),
       ),
       child: Text(
-        playerName == null
-            ? event.type.label
-            : '$playerName · ${event.type.label}',
+        summary,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(
@@ -162,73 +289,127 @@ class _LastEventLabel extends StatelessWidget {
   }
 }
 
-class _EventButton extends StatefulWidget {
-  const _EventButton({required this.event, required this.onTap});
+class _EventStatusChip extends StatelessWidget {
+  const _EventStatusChip({required this.label, required this.color});
 
-  final MatchEventType event;
-  final VoidCallback onTap;
-
-  @override
-  State<_EventButton> createState() => _EventButtonState();
-}
-
-class _EventButtonState extends State<_EventButton> {
-  bool _pressed = false;
+  final String label;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
-    final event = widget.event;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.09),
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: color,
+          fontSize: 8,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 0.3,
+        ),
+      ),
+    );
+  }
+}
+
+class _EventButton extends StatelessWidget {
+  const _EventButton({
+    required this.event,
+    required this.enabled,
+    required this.pendingPlay,
+    required this.iconOnly,
+    required this.layout,
+    required this.onTap,
+  });
+
+  final MatchEventType event;
+  final bool enabled;
+  final bool pendingPlay;
+  final bool iconOnly;
+  final EventPadLayout layout;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final compact =
+        layout == EventPadLayout.phoneRail ||
+        layout == EventPadLayout.bottomBar;
+    final color = enabled ? event.color : KayaColors.muted;
+    final background = enabled ? event.tint : KayaColors.canvas;
+    final scoreDetail = event.isExplicitPoint
+        ? ', scores ${event.scoringSide == ScoringSide.kaya ? 'Kaya' : 'Rival'}'
+        : event.scoreFromCourtHalf && pendingPlay
+        ? ', awards the team opposite the marked half'
+        : event.scoreFromCourtHalf && event.scoringSide != null
+        ? ', awards ${event.scoringSide == ScoringSide.kaya ? 'Kaya' : 'Rival'} when logged to a player'
+        : '';
+    final label = enabled
+        ? 'Record ${event.label}$scoreDetail'
+        : 'Select a player or tap the court to place a marker before choosing ${event.label}';
+
     return Semantics(
       button: true,
-      label: 'Record ${event.label}',
-      child: GestureDetector(
-        key: ValueKey('event-${event.name}'),
-        onTapDown: (_) => setState(() => _pressed = true),
-        onTapCancel: () => setState(() => _pressed = false),
-        onTapUp: (_) => setState(() => _pressed = false),
-        onTap: widget.onTap,
-        child: AnimatedScale(
-          scale: _pressed ? 0.975 : 1,
-          duration: const Duration(milliseconds: 110),
-          curve: Curves.easeOut,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 110),
-            curve: Curves.easeOut,
-            decoration: BoxDecoration(
-              color: event.tint,
-              borderRadius: BorderRadius.circular(13),
-              border: Border.all(
-                color: event.color.withValues(alpha: _pressed ? 0.28 : 0.12),
-              ),
-              boxShadow: _pressed
-                  ? const []
-                  : [
-                      BoxShadow(
-                        color: event.color.withValues(alpha: 0.055),
-                        blurRadius: 7,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(event.icon, color: event.color, size: 16),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    event.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: event.color,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.05,
-                    ),
+      enabled: enabled,
+      label: label,
+      child: Tooltip(
+        message: event.label,
+        child: AnimatedOpacity(
+          opacity: enabled ? 1 : 0.58,
+          duration: const Duration(milliseconds: 150),
+          child: Material(
+            color: background,
+            borderRadius: BorderRadius.circular(compact ? 10 : 13),
+            child: InkWell(
+              key: ValueKey('event-${event.name}'),
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(compact ? 10 : 13),
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(compact ? 10 : 13),
+                  border: Border.all(
+                    color: event.color.withValues(alpha: 0.13),
                   ),
                 ),
-              ],
+                child: Center(
+                  child: iconOnly
+                      ? Icon(event.icon, color: color, size: 19)
+                      : Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: compact ? 3 : 7,
+                            vertical: 3,
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                event.icon,
+                                color: color,
+                                size: compact ? 14 : 16,
+                              ),
+                              SizedBox(width: compact ? 3 : 6),
+                              Flexible(
+                                child: Text(
+                                  event.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: color,
+                                    fontSize: compact ? 8 : 10,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                ),
+              ),
             ),
           ),
         ),
@@ -237,15 +418,26 @@ class _EventButtonState extends State<_EventButton> {
   }
 }
 
-BoxDecoration _panelDecoration() => BoxDecoration(
-  color: KayaColors.surface,
-  borderRadius: BorderRadius.circular(20),
-  border: Border.all(color: KayaColors.line),
-  boxShadow: [
-    BoxShadow(
-      color: KayaColors.ink.withValues(alpha: 0.035),
-      blurRadius: 16,
-      offset: const Offset(0, 5),
-    ),
-  ],
+BoxDecoration _panelDecoration({
+  required bool phoneRail,
+  required bool bottomBar,
+}) => BoxDecoration(
+  color: phoneRail ? Colors.transparent : KayaColors.surface,
+  borderRadius: BorderRadius.circular(
+    phoneRail
+        ? 14
+        : bottomBar
+        ? 16
+        : 20,
+  ),
+  border: phoneRail ? null : Border.all(color: KayaColors.line),
+  boxShadow: phoneRail
+      ? const []
+      : [
+          BoxShadow(
+            color: KayaColors.ink.withValues(alpha: 0.035),
+            blurRadius: 16,
+            offset: const Offset(0, 5),
+          ),
+        ],
 );

@@ -33,7 +33,8 @@ enum MatchEventType {
   set,
   attackError,
   serveError,
-  opponentPoint,
+  kayaPoint,
+  rivalPoint,
 }
 
 extension MatchEventPresentation on MatchEventType {
@@ -47,7 +48,8 @@ extension MatchEventPresentation on MatchEventType {
     MatchEventType.set => 'Set',
     MatchEventType.attackError => 'Attack err.',
     MatchEventType.serveError => 'Serve err.',
-    MatchEventType.opponentPoint => 'Opp. point',
+    MatchEventType.kayaPoint => 'Kaya +1',
+    MatchEventType.rivalPoint => 'Rival +1',
   };
 
   IconData get icon => switch (this) {
@@ -60,7 +62,8 @@ extension MatchEventPresentation on MatchEventType {
     MatchEventType.set => Icons.arrow_outward_rounded,
     MatchEventType.attackError => Icons.warning_amber_rounded,
     MatchEventType.serveError => Icons.close_rounded,
-    MatchEventType.opponentPoint => Icons.sports_volleyball_outlined,
+    MatchEventType.kayaPoint => Icons.add_circle_outline_rounded,
+    MatchEventType.rivalPoint => Icons.add_circle_outline_rounded,
   };
 
   Color get color => switch (this) {
@@ -73,7 +76,8 @@ extension MatchEventPresentation on MatchEventType {
     MatchEventType.set => KayaColors.blue,
     MatchEventType.attackError => KayaColors.red,
     MatchEventType.serveError => KayaColors.red,
-    MatchEventType.opponentPoint => KayaColors.red,
+    MatchEventType.kayaPoint => KayaColors.blue,
+    MatchEventType.rivalPoint => KayaColors.orange,
   };
 
   Color get tint => switch (this) {
@@ -86,35 +90,63 @@ extension MatchEventPresentation on MatchEventType {
     MatchEventType.set => const Color(0xFFEFEAFF),
     MatchEventType.attackError => KayaColors.redSoft,
     MatchEventType.serveError => KayaColors.redSoft,
-    MatchEventType.opponentPoint => KayaColors.redSoft,
+    MatchEventType.kayaPoint => KayaColors.blueSoft,
+    MatchEventType.rivalPoint => const Color(0xFFFFF0E9),
   };
 
-  bool get awardsKayaPoint => switch (this) {
+  ScoringSide? get scoringSide => switch (this) {
     MatchEventType.kill ||
     MatchEventType.ace ||
     MatchEventType.block ||
-    MatchEventType.opponentError => true,
-    _ => false,
-  };
-
-  bool get awardsRivalPoint => switch (this) {
+    MatchEventType.opponentError ||
+    MatchEventType.kayaPoint => ScoringSide.kaya,
     MatchEventType.attackError ||
     MatchEventType.serveError ||
-    MatchEventType.opponentPoint => true,
-    _ => false,
+    MatchEventType.rivalPoint => ScoringSide.rival,
+    MatchEventType.pass || MatchEventType.dig || MatchEventType.set => null,
   };
+
+  bool get scoreFromCourtHalf => switch (this) {
+    MatchEventType.kill ||
+    MatchEventType.ace ||
+    MatchEventType.block ||
+    MatchEventType.opponentError ||
+    MatchEventType.attackError ||
+    MatchEventType.serveError => true,
+    MatchEventType.pass ||
+    MatchEventType.dig ||
+    MatchEventType.set ||
+    MatchEventType.kayaPoint ||
+    MatchEventType.rivalPoint => false,
+  };
+
+  bool get isExplicitPoint =>
+      this == MatchEventType.kayaPoint || this == MatchEventType.rivalPoint;
 }
+
+enum ScoringSide { kaya, rival }
 
 class MatchEvent {
   const MatchEvent({
     required this.type,
+    this.scoringSide,
     required this.recordedAt,
     this.playerNumber,
+    this.courtPosition,
   });
 
   final MatchEventType type;
+  final ScoringSide? scoringSide;
   final DateTime recordedAt;
   final int? playerNumber;
+  final Offset? courtPosition;
+}
+
+class PendingCourtMarker {
+  const PendingCourtMarker({required this.id, required this.position});
+
+  final int id;
+  final Offset position;
 }
 
 String? playerNameForNumber(int? number) {
