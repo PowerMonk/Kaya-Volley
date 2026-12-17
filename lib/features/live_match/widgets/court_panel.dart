@@ -11,11 +11,11 @@ class CourtPanel extends StatefulWidget {
     required this.rotation,
     required this.rotationTurns,
     required this.kayaServing,
-    required this.pendingPosition,
-    required this.pendingMarkerId,
+    required this.kayaEnd,
+    required this.pendingMarker,
     required this.selectedPlayerNumber,
     required this.compact,
-    required this.onRotate,
+    required this.onSwapEnds,
     required this.onCourtTap,
     required this.onPlayerSelected,
     super.key,
@@ -25,12 +25,12 @@ class CourtPanel extends StatefulWidget {
   final int rotation;
   final int rotationTurns;
   final bool kayaServing;
-  final Offset? pendingPosition;
-  final int? pendingMarkerId;
+  final CourtEnd kayaEnd;
+  final PendingCourtMarker? pendingMarker;
   final int? selectedPlayerNumber;
   final bool compact;
-  final VoidCallback onRotate;
-  final ValueChanged<Offset> onCourtTap;
+  final VoidCallback onSwapEnds;
+  final ValueChanged<CourtLocation> onCourtTap;
   final ValueChanged<int> onPlayerSelected;
 
   @override
@@ -38,13 +38,18 @@ class CourtPanel extends StatefulWidget {
 }
 
 class _CourtPanelState extends State<CourtPanel> {
-  void _placeMarker(Offset position, Size boardSize) {
-    final normalizedPosition = Offset(
-      (position.dx / boardSize.width).clamp(0.02, 0.98).toDouble(),
-      (position.dy / boardSize.height).clamp(0.04, 0.96).toDouble(),
+  void _placeMarker(Offset screenPosition, Size boardSize) {
+    widget.onCourtTap(
+      CourtLocation.fromScreenPoint(
+        screenPosition: screenPosition,
+        boardSize: boardSize,
+        kayaEnd: widget.kayaEnd,
+      ),
     );
-    widget.onCourtTap(normalizedPosition);
   }
+
+  Offset _screenPosition(CourtLocation location, Size boardSize) =>
+      location.toScreenPoint(boardSize: boardSize, kayaEnd: widget.kayaEnd);
 
   @override
   Widget build(BuildContext context) {
@@ -83,7 +88,9 @@ class _CourtPanelState extends State<CourtPanel> {
                 child: _RotationPill(
                   key: ValueKey(widget.rotation),
                   rotation: widget.rotation,
+                  rotationTurns: widget.rotationTurns,
                   compact: widget.compact,
+                  reduceMotion: reduceMotion,
                 ),
               ),
               const Spacer(),
@@ -92,11 +99,10 @@ class _CourtPanelState extends State<CourtPanel> {
                 compact: widget.compact,
               ),
               const SizedBox(width: 7),
-              _RotateButton(
-                turns: widget.rotationTurns,
+              _SwapEndsButton(
                 compact: widget.compact,
-                reduceMotion: reduceMotion,
-                onPressed: widget.onRotate,
+                kayaEnd: widget.kayaEnd,
+                onPressed: widget.onSwapEnds,
               ),
             ],
           ),
@@ -138,6 +144,11 @@ class _CourtPanelState extends State<CourtPanel> {
           5: const Offset(0.13, 0.24),
           6: const Offset(0.13, 0.50),
         };
+        if (widget.kayaEnd == CourtEnd.right) {
+          positions.updateAll(
+            (_, position) => Offset(1 - position.dx, 1 - position.dy),
+          );
+        }
 
         return ClipRRect(
           key: const ValueKey('court-surface-clip'),
@@ -155,15 +166,27 @@ class _CourtPanelState extends State<CourtPanel> {
                   child: const SizedBox.expand(),
                 ),
               ),
-              const Positioned(
+              Positioned(
                 top: 8,
                 left: 0,
                 right: 0,
                 child: IgnorePointer(
                   child: Row(
                     children: [
-                      Expanded(child: Center(child: _CourtTeamLabel('KAYA'))),
-                      Expanded(child: Center(child: _CourtTeamLabel('RIVAL'))),
+                      Expanded(
+                        child: Center(
+                          child: _CourtTeamLabel(
+                            widget.kayaEnd == CourtEnd.left ? 'KAYA' : 'RIVAL',
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Center(
+                          child: _CourtTeamLabel(
+                            widget.kayaEnd == CourtEnd.left ? 'RIVAL' : 'KAYA',
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -190,17 +213,16 @@ class _CourtPanelState extends State<CourtPanel> {
                 bottom: 7,
                 child: IgnorePointer(
                   child: _CourtLegend(
-                    pendingPlay: widget.pendingPosition != null,
+                    pendingPlay: widget.pendingMarker != null,
                     selectedPlayerNumber: widget.selectedPlayerNumber,
                     compact: widget.compact,
                   ),
                 ),
               ),
-              if (widget.pendingPosition case final position?)
+              if (widget.pendingMarker case final marker?)
                 _PendingBallMarker(
-                  key: ValueKey('pending-ball-${widget.pendingMarkerId}'),
-                  position: position,
-                  boardSize: boardSize,
+                  key: ValueKey('pending-ball-${marker.id}'),
+                  position: _screenPosition(marker.location, boardSize),
                 ),
             ],
           ),
@@ -351,6 +373,7 @@ class _PlayerToken extends StatelessWidget {
                     right: -2,
                     bottom: -2,
                     child: Container(
+                      key: ValueKey('serving-player-${player.number}'),
                       width: 12,
                       height: 12,
                       decoration: BoxDecoration(
@@ -468,14 +491,9 @@ class _WoodCourtPainter extends CustomPainter {
 }
 
 class _PendingBallMarker extends StatelessWidget {
-  const _PendingBallMarker({
-    required this.position,
-    required this.boardSize,
-    super.key,
-  });
+  const _PendingBallMarker({required this.position, super.key});
 
   final Offset position;
-  final Size boardSize;
 
   @override
   Widget build(BuildContext context) {
@@ -485,8 +503,8 @@ class _PendingBallMarker extends StatelessWidget {
           ? Duration.zero
           : const Duration(milliseconds: 180),
       curve: Curves.easeOutCubic,
-      left: position.dx * boardSize.width - 23,
-      top: position.dy * boardSize.height - 23,
+      left: position.dx - 23,
+      top: position.dy - 23,
       width: 46,
       height: 46,
       child: IgnorePointer(
@@ -559,12 +577,16 @@ class _SectionLabel extends StatelessWidget {
 class _RotationPill extends StatelessWidget {
   const _RotationPill({
     required this.rotation,
+    required this.rotationTurns,
     required this.compact,
+    required this.reduceMotion,
     super.key,
   });
 
   final int rotation;
+  final int rotationTurns;
   final bool compact;
+  final bool reduceMotion;
 
   @override
   Widget build(BuildContext context) {
@@ -577,15 +599,33 @@ class _RotationPill extends StatelessWidget {
         color: KayaColors.blueSoft,
         borderRadius: BorderRadius.circular(20),
       ),
-      child: Text(
-        compact ? 'R$rotation' : 'ROTATION $rotation',
+      child: Row(
         key: const ValueKey('rotation-indicator'),
-        style: TextStyle(
-          color: KayaColors.blue,
-          fontSize: compact ? 8 : 9,
-          fontWeight: FontWeight.w900,
-          letterSpacing: 0.55,
-        ),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AnimatedRotation(
+            turns: rotationTurns / 6,
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 520),
+            curve: Curves.easeInOutCubic,
+            child: const Icon(
+              Icons.sync_alt_rounded,
+              color: KayaColors.blue,
+              size: 12,
+            ),
+          ),
+          const SizedBox(width: 4),
+          Text(
+            compact ? 'R$rotation' : 'ROTATION $rotation',
+            style: TextStyle(
+              color: KayaColors.blue,
+              fontSize: compact ? 8 : 9,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 0.55,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -639,28 +679,27 @@ class _ServeIndicator extends StatelessWidget {
   }
 }
 
-class _RotateButton extends StatelessWidget {
-  const _RotateButton({
-    required this.turns,
+class _SwapEndsButton extends StatelessWidget {
+  const _SwapEndsButton({
     required this.compact,
-    required this.reduceMotion,
+    required this.kayaEnd,
     required this.onPressed,
   });
 
-  final int turns;
   final bool compact;
-  final bool reduceMotion;
+  final CourtEnd kayaEnd;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
     return Tooltip(
-      message: 'Rotate Kaya lineup clockwise',
+      message:
+          'Swap court ends. Kaya currently occupies the ${kayaEnd == CourtEnd.left ? 'left' : 'right'} side.',
       child: Material(
         color: KayaColors.ink,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
-          key: const ValueKey('rotate-lineup'),
+          key: const ValueKey('swap-court-ends'),
           onTap: onPressed,
           borderRadius: BorderRadius.circular(12),
           child: SizedBox(
@@ -675,22 +714,15 @@ class _RotateButton extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    AnimatedRotation(
-                      turns: turns / 6,
-                      duration: reduceMotion
-                          ? Duration.zero
-                          : const Duration(milliseconds: 500),
-                      curve: Curves.easeInOutCubic,
-                      child: const Icon(
-                        Icons.rotate_right_rounded,
-                        color: Colors.white,
-                        size: 16,
-                      ),
+                    const Icon(
+                      Icons.swap_horiz_rounded,
+                      color: Colors.white,
+                      size: 17,
                     ),
                     if (!compact) ...[
                       const SizedBox(width: 5),
                       const Text(
-                        'ROTATE',
+                        'ENDS',
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 9,

@@ -27,6 +27,7 @@ enum MatchEventType {
   kill,
   ace,
   block,
+  blockTouch,
   opponentError,
   pass,
   dig,
@@ -41,7 +42,8 @@ extension MatchEventPresentation on MatchEventType {
   String get label => switch (this) {
     MatchEventType.kill => 'Kill',
     MatchEventType.ace => 'Ace',
-    MatchEventType.block => 'Block',
+    MatchEventType.block => 'Block point',
+    MatchEventType.blockTouch => 'Block touch',
     MatchEventType.opponentError => 'Opp. error',
     MatchEventType.pass => 'Pass',
     MatchEventType.dig => 'Dig',
@@ -56,6 +58,7 @@ extension MatchEventPresentation on MatchEventType {
     MatchEventType.kill => Icons.north_east_rounded,
     MatchEventType.ace => Icons.sports_volleyball_rounded,
     MatchEventType.block => Icons.shield_outlined,
+    MatchEventType.blockTouch => Icons.pan_tool_alt_outlined,
     MatchEventType.opponentError => Icons.add_rounded,
     MatchEventType.pass => Icons.back_hand_outlined,
     MatchEventType.dig => Icons.south_rounded,
@@ -70,6 +73,7 @@ extension MatchEventPresentation on MatchEventType {
     MatchEventType.kill => KayaColors.olive,
     MatchEventType.ace => KayaColors.olive,
     MatchEventType.block => KayaColors.olive,
+    MatchEventType.blockTouch => KayaColors.blue,
     MatchEventType.opponentError => KayaColors.olive,
     MatchEventType.pass => KayaColors.blue,
     MatchEventType.dig => KayaColors.blue,
@@ -84,6 +88,7 @@ extension MatchEventPresentation on MatchEventType {
     MatchEventType.kill => const Color(0xFFF0F0E7),
     MatchEventType.ace => const Color(0xFFF0F0E7),
     MatchEventType.block => const Color(0xFFF0F0E7),
+    MatchEventType.blockTouch => const Color(0xFFEFEAFF),
     MatchEventType.opponentError => const Color(0xFFF0F0E7),
     MatchEventType.pass => const Color(0xFFEFEAFF),
     MatchEventType.dig => const Color(0xFFEFEAFF),
@@ -94,28 +99,50 @@ extension MatchEventPresentation on MatchEventType {
     MatchEventType.rivalPoint => const Color(0xFFFFF0E9),
   };
 
-  ScoringSide? get scoringSide => switch (this) {
+  MatchTeam? get defaultPointWinner => switch (this) {
     MatchEventType.kill ||
     MatchEventType.ace ||
     MatchEventType.block ||
-    MatchEventType.opponentError ||
-    MatchEventType.kayaPoint => ScoringSide.kaya,
+    MatchEventType.kayaPoint => MatchTeam.kaya,
+    MatchEventType.opponentError => MatchTeam.kaya,
     MatchEventType.attackError ||
     MatchEventType.serveError ||
-    MatchEventType.rivalPoint => ScoringSide.rival,
-    MatchEventType.pass || MatchEventType.dig || MatchEventType.set => null,
-  };
-
-  bool get scoreFromCourtHalf => switch (this) {
-    MatchEventType.kill ||
-    MatchEventType.ace ||
-    MatchEventType.block ||
-    MatchEventType.opponentError ||
-    MatchEventType.attackError ||
-    MatchEventType.serveError => true,
+    MatchEventType.rivalPoint => MatchTeam.rival,
     MatchEventType.pass ||
     MatchEventType.dig ||
     MatchEventType.set ||
+    MatchEventType.blockTouch => null,
+  };
+
+  MatchTeam? get defaultActorTeam => switch (this) {
+    MatchEventType.opponentError => MatchTeam.rival,
+    MatchEventType.attackError || MatchEventType.serveError => MatchTeam.kaya,
+    MatchEventType.rivalPoint => null,
+    MatchEventType.kayaPoint => null,
+    MatchEventType.kill ||
+    MatchEventType.ace ||
+    MatchEventType.block ||
+    MatchEventType.blockTouch ||
+    MatchEventType.pass ||
+    MatchEventType.dig ||
+    MatchEventType.set => MatchTeam.kaya,
+  };
+
+  MatchTeam? get defaultFaultingTeam => switch (this) {
+    MatchEventType.opponentError => MatchTeam.rival,
+    MatchEventType.attackError || MatchEventType.serveError => MatchTeam.kaya,
+    _ => null,
+  };
+
+  bool get scoreFromCourtHalf => switch (this) {
+    MatchEventType.kill || MatchEventType.ace || MatchEventType.block => true,
+    MatchEventType.pass ||
+    MatchEventType.dig ||
+    MatchEventType.set ||
+    MatchEventType.blockTouch ||
+    MatchEventType.opponentError ||
+    MatchEventType.attackError ||
+    MatchEventType.serveError ||
     MatchEventType.kayaPoint ||
     MatchEventType.rivalPoint => false,
   };
@@ -124,29 +151,110 @@ extension MatchEventPresentation on MatchEventType {
       this == MatchEventType.kayaPoint || this == MatchEventType.rivalPoint;
 }
 
-enum ScoringSide { kaya, rival }
+enum MatchTeam { kaya, rival }
+
+enum CourtEnd { left, right }
+
+extension CourtEndOpposite on CourtEnd {
+  CourtEnd get opposite =>
+      this == CourtEnd.left ? CourtEnd.right : CourtEnd.left;
+}
+
+class CourtLocation {
+  const CourtLocation({
+    required this.team,
+    required this.position,
+    required this.teamEndAtCapture,
+  });
+
+  /// The team whose half contains the location, not the team that won the point.
+  final MatchTeam team;
+
+  /// Normalized team-relative coordinates: end line to net, then team-left to right.
+  final Offset position;
+
+  /// Physical end when captured; retained for historical rendering/debugging.
+  final CourtEnd teamEndAtCapture;
+
+  factory CourtLocation.fromScreenPoint({
+    required Offset screenPosition,
+    required Size boardSize,
+    required CourtEnd kayaEnd,
+  }) {
+    final onScreenLeft = screenPosition.dx < boardSize.width / 2;
+    final kayaOnScreenLeft = kayaEnd == CourtEnd.left;
+    final team = onScreenLeft == kayaOnScreenLeft
+        ? MatchTeam.kaya
+        : MatchTeam.rival;
+    final teamEnd = team == MatchTeam.kaya ? kayaEnd : kayaEnd.opposite;
+    final halfWidth = boardSize.width / 2;
+    final u = teamEnd == CourtEnd.left
+        ? screenPosition.dx / halfWidth
+        : (boardSize.width - screenPosition.dx) / halfWidth;
+    final v = teamEnd == CourtEnd.left
+        ? screenPosition.dy / boardSize.height
+        : (boardSize.height - screenPosition.dy) / boardSize.height;
+    return CourtLocation(
+      team: team,
+      position: Offset(
+        u.clamp(0.02, 0.98).toDouble(),
+        v.clamp(0.04, 0.96).toDouble(),
+      ),
+      teamEndAtCapture: teamEnd,
+    );
+  }
+
+  Offset toScreenPoint({required Size boardSize, required CourtEnd kayaEnd}) {
+    final teamEnd = team == MatchTeam.kaya ? kayaEnd : kayaEnd.opposite;
+    final halfWidth = boardSize.width / 2;
+    return Offset(
+      teamEnd == CourtEnd.left
+          ? position.dx * halfWidth
+          : boardSize.width - position.dx * halfWidth,
+      teamEnd == CourtEnd.left
+          ? position.dy * boardSize.height
+          : boardSize.height - position.dy * boardSize.height,
+    );
+  }
+}
 
 class MatchEvent {
   const MatchEvent({
     required this.type,
-    this.scoringSide,
+    required this.rallyNumber,
+    required this.setNumber,
+    required this.kayaRotationAtStart,
+    required this.rivalRotationAtStart,
+    required this.servingTeamAtStart,
+    this.serverNumberAtStart,
+    this.actorTeam,
+    this.faultingTeam,
+    this.pointWinner,
     required this.recordedAt,
     this.playerNumber,
-    this.courtPosition,
+    this.courtLocation,
   });
 
   final MatchEventType type;
-  final ScoringSide? scoringSide;
+  final int rallyNumber;
+  final int setNumber;
+  final int kayaRotationAtStart;
+  final int rivalRotationAtStart;
+  final MatchTeam servingTeamAtStart;
+  final int? serverNumberAtStart;
+  final MatchTeam? actorTeam;
+  final MatchTeam? faultingTeam;
+  final MatchTeam? pointWinner;
   final DateTime recordedAt;
   final int? playerNumber;
-  final Offset? courtPosition;
+  final CourtLocation? courtLocation;
 }
 
 class PendingCourtMarker {
-  const PendingCourtMarker({required this.id, required this.position});
+  const PendingCourtMarker({required this.id, required this.location});
 
   final int id;
-  final Offset position;
+  final CourtLocation location;
 }
 
 String? playerNameForNumber(int? number) {

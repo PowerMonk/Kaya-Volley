@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kaya_volley/app/kaya_theme.dart';
 import 'package:kaya_volley/features/live_match/live_match_screen.dart';
+import 'package:kaya_volley/features/live_match/models/live_match.dart';
 import 'package:kaya_volley/features/live_match/match_stats_screen.dart';
 
 void main() {
@@ -41,12 +42,17 @@ void main() {
     expect(_score(tester, 'kaya-score', '12'), findsOneWidget);
     expect(_score(tester, 'rival-score', '11'), findsOneWidget);
     expect(find.byKey(const ValueKey('pending-ball-marker')), findsNothing);
+    expect(find.text('ROTATION 1'), findsOneWidget);
+    expect(find.text('RIVAL SERVING'), findsOneWidget);
+    expect(find.byKey(const ValueKey('serving-player-1')), findsNothing);
 
     await _tapCourt(tester, x: 0.77, y: 0.61);
     await tester.tap(find.byKey(const ValueKey('event-kill')));
     await tester.pumpAndSettle();
     expect(_score(tester, 'kaya-score', '13'), findsOneWidget);
     expect(_score(tester, 'rival-score', '11'), findsOneWidget);
+    expect(find.text('ROTATION 2'), findsOneWidget);
+    expect(find.byKey(const ValueKey('serving-player-4')), findsOneWidget);
     expect(find.textContaining('Kaya · Kill'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -85,6 +91,23 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'a serving-team point keeps the same server and does not rotate',
+    (tester) async {
+      _useViewport(tester, const Size(1280, 800));
+      await _pumpLiveMatch(tester);
+
+      expect(find.text('ROTATION 1'), findsOneWidget);
+      expect(find.byKey(const ValueKey('serving-player-1')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('event-kayaPoint')));
+      await tester.pumpAndSettle();
+
+      expect(_score(tester, 'kaya-score', '13'), findsOneWidget);
+      expect(find.text('ROTATION 1'), findsOneWidget);
+      expect(find.byKey(const ValueKey('serving-player-1')), findsOneWidget);
+    },
+  );
+
   testWidgets('selected player enables events without a court marker', (
     tester,
   ) async {
@@ -97,7 +120,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(_score(tester, 'kaya-score', '13'), findsOneWidget);
-    expect(find.textContaining('Kaya · Block · Valeria'), findsOneWidget);
+    expect(find.textContaining('Kaya · Block point · Valeria'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -132,18 +155,101 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('rotation advances the lineup with a visible rotation state', (
+  testWidgets(
+    'side-out rotation and its score/service changes undo atomically',
+    (tester) async {
+      _useViewport(tester, const Size(1280, 800));
+      await _pumpLiveMatch(tester);
+
+      expect(find.text('ROTATION 1'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('event-rivalPoint')));
+      await tester.pumpAndSettle();
+      expect(_score(tester, 'rival-score', '11'), findsOneWidget);
+      expect(find.text('RIVAL SERVING'), findsOneWidget);
+      expect(find.text('ROTATION 1'), findsOneWidget);
+
+      await _tapCourt(tester, x: 0.77, y: 0.61);
+      await tester.tap(find.byKey(const ValueKey('event-kill')));
+      await tester.pumpAndSettle();
+
+      expect(_score(tester, 'kaya-score', '13'), findsOneWidget);
+      expect(find.text('ROTATION 2'), findsOneWidget);
+      expect(find.byKey(const ValueKey('serving-player-4')), findsOneWidget);
+      expect(find.textContaining('Kaya · Kill'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Undo last action'));
+      await tester.pumpAndSettle();
+
+      expect(_score(tester, 'kaya-score', '12'), findsOneWidget);
+      expect(_score(tester, 'rival-score', '11'), findsOneWidget);
+      expect(find.text('ROTATION 1'), findsOneWidget);
+      expect(find.text('RIVAL SERVING'), findsOneWidget);
+      expect(find.byKey(const ValueKey('pending-ball-marker')), findsOneWidget);
+      expect(find.byKey(const ValueKey('serving-player-4')), findsNothing);
+      expect(find.textContaining('Rival +1'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test('court coordinates stay team-relative when ends switch', () {
+    const boardSize = Size(1000, 500);
+    final beforeSwitch = CourtLocation.fromScreenPoint(
+      screenPosition: const Offset(250, 125),
+      boardSize: boardSize,
+      kayaEnd: CourtEnd.left,
+    );
+    final afterSwitch = CourtLocation.fromScreenPoint(
+      screenPosition: const Offset(750, 375),
+      boardSize: boardSize,
+      kayaEnd: CourtEnd.right,
+    );
+
+    expect(beforeSwitch.team, MatchTeam.kaya);
+    expect(beforeSwitch.position.dx, closeTo(0.5, 0.0001));
+    expect(beforeSwitch.position.dy, closeTo(0.25, 0.0001));
+    expect(afterSwitch.team, MatchTeam.kaya);
+    expect(afterSwitch.position.dx, closeTo(beforeSwitch.position.dx, 0.0001));
+    expect(afterSwitch.position.dy, closeTo(beforeSwitch.position.dy, 0.0001));
+    expect(beforeSwitch.teamEndAtCapture, CourtEnd.left);
+    expect(afterSwitch.teamEndAtCapture, CourtEnd.right);
+    expect(
+      beforeSwitch.toScreenPoint(boardSize: boardSize, kayaEnd: CourtEnd.right),
+      const Offset(750, 375),
+    );
+  });
+
+  testWidgets('swap-ends control changes court team orientation', (
     tester,
   ) async {
     _useViewport(tester, const Size(1280, 800));
     await _pumpLiveMatch(tester);
 
-    expect(find.text('ROTATION 1'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('rotate-lineup')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 600));
+    final initialCourt = tester.getRect(
+      find.byKey(const ValueKey('court-surface')),
+    );
+    await _tapCourt(tester, x: 0.25, y: 0.25);
+    await tester.pumpAndSettle();
+    final markerBefore = tester.getCenter(
+      find.byKey(const ValueKey('pending-ball-marker')),
+    );
+    expect(markerBefore.dx, lessThan(initialCourt.center.dx));
 
-    expect(find.text('ROTATION 2'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('swap-court-ends')));
+    await tester.pumpAndSettle();
+    final currentCourt = tester.getRect(
+      find.byKey(const ValueKey('court-surface')),
+    );
+    final markerAfter = tester.getCenter(
+      find.byKey(const ValueKey('pending-ball-marker')),
+    );
+    expect(markerAfter.dx, greaterThan(currentCourt.center.dx));
+    expect(markerAfter.dy, greaterThan(currentCourt.center.dy));
+
+    await tester.tap(find.byKey(const ValueKey('event-kill')));
+    await tester.pumpAndSettle();
+    expect(_score(tester, 'kaya-score', '12'), findsOneWidget);
+    expect(_score(tester, 'rival-score', '11'), findsOneWidget);
+    expect(find.textContaining('Rival · Kill'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
