@@ -22,6 +22,10 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
   int _setNumber = 2;
   int _rotation = 1;
   int _rotationTurns = 0;
+  int _rivalRotation = 1;
+  int _rallyCounter = 22;
+  int? _activeRallyNumber;
+  CourtEnd _kayaEnd = CourtEnd.left;
   bool _fullCourtMode = false;
   PendingCourtMarker? _pendingMarker;
   int _markerSequence = 0;
@@ -31,19 +35,40 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
   List<MatchEvent> _events = [
     MatchEvent(
       type: MatchEventType.kill,
-      scoringSide: ScoringSide.kaya,
+      rallyNumber: 22,
+      setNumber: 2,
+      kayaRotationAtStart: 1,
+      rivalRotationAtStart: 1,
+      servingTeamAtStart: MatchTeam.kaya,
+      serverNumberAtStart: 1,
+      actorTeam: MatchTeam.kaya,
+      pointWinner: MatchTeam.kaya,
       recordedAt: DateTime(2026, 5, 14, 18, 31),
       playerNumber: 4,
     ),
     MatchEvent(
       type: MatchEventType.pass,
-      scoringSide: null,
+      rallyNumber: 21,
+      setNumber: 2,
+      kayaRotationAtStart: 1,
+      rivalRotationAtStart: 1,
+      servingTeamAtStart: MatchTeam.rival,
+      serverNumberAtStart: null,
+      actorTeam: MatchTeam.kaya,
+      pointWinner: null,
       recordedAt: DateTime(2026, 5, 14, 18, 30),
       playerNumber: 9,
     ),
     MatchEvent(
       type: MatchEventType.ace,
-      scoringSide: ScoringSide.kaya,
+      rallyNumber: 20,
+      setNumber: 2,
+      kayaRotationAtStart: 1,
+      rivalRotationAtStart: 1,
+      servingTeamAtStart: MatchTeam.kaya,
+      serverNumberAtStart: 1,
+      actorTeam: MatchTeam.kaya,
+      pointWinner: MatchTeam.kaya,
       recordedAt: DateTime(2026, 5, 14, 18, 29),
       playerNumber: 4,
     ),
@@ -62,6 +87,10 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
         setNumber: _setNumber,
         rotation: _rotation,
         rotationTurns: _rotationTurns,
+        rivalRotation: _rivalRotation,
+        rallyCounter: _rallyCounter,
+        activeRallyNumber: _activeRallyNumber,
+        kayaEnd: _kayaEnd,
         pendingMarker: _pendingMarker,
         selectedPlayerNumber: _selectedPlayerNumber,
         kayaServing: _kayaServing,
@@ -71,12 +100,12 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
     );
   }
 
-  void _placeCourtMarker(Offset position) {
+  void _placeCourtMarker(CourtLocation location) {
     HapticFeedback.selectionClick();
     setState(
       () => _pendingMarker = PendingCourtMarker(
         id: ++_markerSequence,
-        position: position,
+        location: location,
       ),
     );
   }
@@ -95,44 +124,75 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
     HapticFeedback.selectionClick();
     setState(() {
       _saveSnapshot();
-      final scoringSide = type.scoreFromCourtHalf && _pendingMarker != null
-          ? (_pendingMarker!.position.dx < 0.5
-                ? ScoringSide.rival
-                : ScoringSide.kaya)
-          : type.scoringSide;
-      if (scoringSide == ScoringSide.kaya) {
-        _kayaPoints++;
-        _kayaServing = true;
-      } else if (scoringSide == ScoringSide.rival) {
-        _rivalPoints++;
-        _kayaServing = false;
-      }
+      final servingTeamAtStart = _kayaServing
+          ? MatchTeam.kaya
+          : MatchTeam.rival;
+      final rallyNumber = _activeRallyNumber ?? ++_rallyCounter;
+      final pointWinner = type.scoreFromCourtHalf && _pendingMarker != null
+          ? (_pendingMarker!.location.team == MatchTeam.kaya
+                ? MatchTeam.rival
+                : MatchTeam.kaya)
+          : type.defaultPointWinner;
+      final actorTeam = _selectedPlayerNumber != null
+          ? MatchTeam.kaya
+          : type.defaultActorTeam;
+
       _events = [
         MatchEvent(
           type: type,
-          scoringSide: scoringSide,
+          rallyNumber: rallyNumber,
+          setNumber: _setNumber,
+          kayaRotationAtStart: _rotation,
+          rivalRotationAtStart: _rivalRotation,
+          servingTeamAtStart: servingTeamAtStart,
+          serverNumberAtStart: servingTeamAtStart == MatchTeam.kaya
+              ? _playersAtPositions.first.number
+              : null,
+          actorTeam: actorTeam,
+          faultingTeam: type.defaultFaultingTeam,
+          pointWinner: pointWinner,
           recordedAt: DateTime.now(),
           playerNumber: _selectedPlayerNumber,
-          courtPosition: _pendingMarker?.position,
+          courtLocation: _pendingMarker?.location,
         ),
         ..._events,
-      ].take(4).toList();
+      ];
+
+      if (pointWinner == MatchTeam.kaya) {
+        _kayaPoints++;
+        if (servingTeamAtStart != MatchTeam.kaya) {
+          _rotateKayaLineup();
+        }
+        _kayaServing = true;
+        _activeRallyNumber = null;
+      } else if (pointWinner == MatchTeam.rival) {
+        _rivalPoints++;
+        if (servingTeamAtStart != MatchTeam.rival) {
+          _rivalRotation = _rivalRotation % 6 + 1;
+        }
+        _kayaServing = false;
+        _activeRallyNumber = null;
+      } else {
+        _activeRallyNumber = rallyNumber;
+      }
       _pendingMarker = null;
       _selectedPlayerNumber = null;
     });
   }
 
-  void _rotateLineup() {
-    HapticFeedback.mediumImpact();
+  void _rotateKayaLineup() {
+    _playersAtPositions = [
+      ..._playersAtPositions.skip(1),
+      _playersAtPositions.first,
+    ];
+    _rotation = _rotation % 6 + 1;
+    _rotationTurns++;
+  }
+
+  void _swapCourtEnds() {
     setState(() {
       _saveSnapshot();
-      _playersAtPositions = [
-        ..._playersAtPositions.skip(1),
-        _playersAtPositions.first,
-      ];
-      _rotation = _rotation == 6 ? 1 : _rotation + 1;
-      _rotationTurns++;
-      _kayaServing = true;
+      _kayaEnd = _kayaEnd.opposite;
     });
   }
 
@@ -158,6 +218,10 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
       _setNumber = previous.setNumber;
       _rotation = previous.rotation;
       _rotationTurns = previous.rotationTurns;
+      _rivalRotation = previous.rivalRotation;
+      _rallyCounter = previous.rallyCounter;
+      _activeRallyNumber = previous.activeRallyNumber;
+      _kayaEnd = previous.kayaEnd;
       _pendingMarker = previous.pendingMarker;
       _selectedPlayerNumber = previous.selectedPlayerNumber;
       _kayaServing = previous.kayaServing;
@@ -233,11 +297,11 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                     rotation: _rotation,
                                     rotationTurns: _rotationTurns,
                                     kayaServing: _kayaServing,
-                                    pendingPosition: _pendingMarker?.position,
-                                    pendingMarkerId: _pendingMarker?.id,
+                                    kayaEnd: _kayaEnd,
+                                    pendingMarker: _pendingMarker,
                                     selectedPlayerNumber: _selectedPlayerNumber,
                                     compact: false,
-                                    onRotate: _rotateLineup,
+                                    onSwapEnds: _swapCourtEnds,
                                     onCourtTap: _placeCourtMarker,
                                     onPlayerSelected: _selectPlayer,
                                   ),
@@ -269,11 +333,11 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                   rotation: _rotation,
                                   rotationTurns: _rotationTurns,
                                   kayaServing: _kayaServing,
-                                  pendingPosition: _pendingMarker?.position,
-                                  pendingMarkerId: _pendingMarker?.id,
+                                  kayaEnd: _kayaEnd,
+                                  pendingMarker: _pendingMarker,
                                   selectedPlayerNumber: _selectedPlayerNumber,
                                   compact: true,
-                                  onRotate: _rotateLineup,
+                                  onSwapEnds: _swapCourtEnds,
                                   onCourtTap: _placeCourtMarker,
                                   onPlayerSelected: _selectPlayer,
                                 ),
@@ -304,11 +368,11 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                   rotation: _rotation,
                                   rotationTurns: _rotationTurns,
                                   kayaServing: _kayaServing,
-                                  pendingPosition: _pendingMarker?.position,
-                                  pendingMarkerId: _pendingMarker?.id,
+                                  kayaEnd: _kayaEnd,
+                                  pendingMarker: _pendingMarker,
                                   selectedPlayerNumber: _selectedPlayerNumber,
                                   compact: true,
-                                  onRotate: _rotateLineup,
+                                  onSwapEnds: _swapCourtEnds,
                                   onCourtTap: _placeCourtMarker,
                                   onPlayerSelected: _selectPlayer,
                                 ),
@@ -337,11 +401,11 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                   rotation: _rotation,
                                   rotationTurns: _rotationTurns,
                                   kayaServing: _kayaServing,
-                                  pendingPosition: _pendingMarker?.position,
-                                  pendingMarkerId: _pendingMarker?.id,
+                                  kayaEnd: _kayaEnd,
+                                  pendingMarker: _pendingMarker,
                                   selectedPlayerNumber: _selectedPlayerNumber,
                                   compact: false,
-                                  onRotate: _rotateLineup,
+                                  onSwapEnds: _swapCourtEnds,
                                   onCourtTap: _placeCourtMarker,
                                   onPlayerSelected: _selectPlayer,
                                 ),
@@ -833,6 +897,10 @@ class _MatchSnapshot {
     required this.setNumber,
     required this.rotation,
     required this.rotationTurns,
+    required this.rivalRotation,
+    required this.rallyCounter,
+    required this.activeRallyNumber,
+    required this.kayaEnd,
     required this.pendingMarker,
     required this.selectedPlayerNumber,
     required this.kayaServing,
@@ -847,6 +915,10 @@ class _MatchSnapshot {
   final int setNumber;
   final int rotation;
   final int rotationTurns;
+  final int rivalRotation;
+  final int rallyCounter;
+  final int? activeRallyNumber;
+  final CourtEnd kayaEnd;
   final PendingCourtMarker? pendingMarker;
   final int? selectedPlayerNumber;
   final bool kayaServing;

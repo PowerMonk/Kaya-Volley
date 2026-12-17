@@ -25,6 +25,7 @@ class QuickEventPanel extends StatelessWidget {
     MatchEventType.kill,
     MatchEventType.ace,
     MatchEventType.block,
+    MatchEventType.blockTouch,
     MatchEventType.opponentError,
     MatchEventType.pass,
     MatchEventType.dig,
@@ -263,9 +264,9 @@ class _LastEventLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final playerName = playerNameForNumber(event.playerNumber);
-    final side = switch (event.scoringSide) {
-      ScoringSide.kaya => 'Kaya',
-      ScoringSide.rival => 'Rival',
+    final side = switch (event.pointWinner) {
+      MatchTeam.kaya => 'Kaya',
+      MatchTeam.rival => 'Rival',
       null => null,
     };
     final summary = [?side, event.type.label, ?playerName].join(' · ');
@@ -343,11 +344,11 @@ class _EventButton extends StatelessWidget {
     final color = enabled ? event.color : KayaColors.muted;
     final background = enabled ? event.tint : KayaColors.canvas;
     final scoreDetail = event.isExplicitPoint
-        ? ', scores ${event.scoringSide == ScoringSide.kaya ? 'Kaya' : 'Rival'}'
+        ? ', scores ${event.defaultPointWinner == MatchTeam.kaya ? 'Kaya' : 'Rival'}'
         : event.scoreFromCourtHalf && pendingPlay
         ? ', awards the team opposite the marked half'
-        : event.scoreFromCourtHalf && event.scoringSide != null
-        ? ', awards ${event.scoringSide == ScoringSide.kaya ? 'Kaya' : 'Rival'} when logged to a player'
+        : event.scoreFromCourtHalf && event.defaultPointWinner != null
+        ? ', awards ${event.defaultPointWinner == MatchTeam.kaya ? 'Kaya' : 'Rival'} when logged to a player'
         : '';
     final label = enabled
         ? 'Record ${event.label}$scoreDetail'
