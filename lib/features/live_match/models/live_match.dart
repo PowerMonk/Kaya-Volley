@@ -153,6 +153,11 @@ extension MatchEventPresentation on MatchEventType {
 
 enum MatchTeam { kaya, rival }
 
+extension MatchTeamOpposite on MatchTeam {
+  MatchTeam get opposite =>
+      this == MatchTeam.kaya ? MatchTeam.rival : MatchTeam.kaya;
+}
+
 enum CourtEnd { left, right }
 
 extension CourtEndOpposite on CourtEnd {
@@ -248,6 +253,24 @@ class MatchEvent {
   final DateTime recordedAt;
   final int? playerNumber;
   final CourtLocation? courtLocation;
+}
+
+class CompletedSetResult {
+  const CompletedSetResult({
+    required this.setNumber,
+    required this.kayaPoints,
+    required this.rivalPoints,
+    required this.winner,
+    required this.firstServingTeam,
+    required this.kayaEnd,
+  });
+
+  final int setNumber;
+  final int kayaPoints;
+  final int rivalPoints;
+  final MatchTeam winner;
+  final MatchTeam firstServingTeam;
+  final CourtEnd kayaEnd;
 }
 
 class PendingCourtMarker {

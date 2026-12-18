@@ -3,7 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kaya_volley/app/kaya_theme.dart';
 import 'package:kaya_volley/features/live_match/live_match_screen.dart';
 import 'package:kaya_volley/features/live_match/models/live_match.dart';
+import 'package:kaya_volley/features/live_match/match_settings_screen.dart';
 import 'package:kaya_volley/features/live_match/match_stats_screen.dart';
+import 'package:kaya_volley/features/live_match/widgets/set_outcome_panel.dart';
 
 void main() {
   testWidgets('court tap places a marker without awarding a point', (
@@ -267,6 +269,66 @@ void main() {
     await tester.tap(find.text('PLAYERS'));
     await tester.pumpAndSettle();
     expect(find.text('Valeria · #4'), findsOneWidget);
+  });
+
+  testWidgets('settings update the set target and detect a winner', (
+    tester,
+  ) async {
+    _useViewport(tester, const Size(1280, 800));
+    await _pumpLiveMatch(tester);
+
+    await tester.tap(find.byKey(const ValueKey('open-settings')));
+    await tester.pumpAndSettle();
+    expect(find.byType(MatchSettingsScreen), findsOneWidget);
+
+    for (var index = 0; index < 13; index++) {
+      await tester.tap(
+        find.byKey(const ValueKey('regular-set-points-decrease')),
+      );
+      await tester.pumpAndSettle();
+    }
+    expect(
+      find.byKey(const ValueKey('regular-set-points-value-12')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('apply-match-settings')));
+    await tester.pumpAndSettle();
+    expect(find.byType(SetOutcomePanel), findsOneWidget);
+    expect(find.text('KAYA WINS SET 2'), findsOneWidget);
+    expect(_score(tester, 'kaya-score', '12'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('start-next-set')));
+    await tester.pumpAndSettle();
+    expect(find.byType(SetOutcomePanel), findsNothing);
+    expect(find.text('RIVAL SERVING'), findsOneWidget);
+    expect(find.text('ROTATION 1'), findsOneWidget);
+    final setNumber = tester.widget<Text>(
+      find.byKey(const ValueKey('current-set-number')),
+    );
+    expect(setNumber.data, '3');
+  });
+
+  testWidgets('settings screen fits a landscape phone', (tester) async {
+    _useViewport(tester, const Size(667, 375));
+    await _pumpLiveMatch(tester);
+
+    await tester.tap(find.byKey(const ValueKey('open-settings')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('MATCH SETTINGS'), findsOneWidget);
+    expect(find.byKey(const ValueKey('apply-match-settings')), findsOneWidget);
+
+    for (var index = 0; index < 13; index++) {
+      await tester.tap(
+        find.byKey(const ValueKey('regular-set-points-decrease')),
+      );
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byKey(const ValueKey('apply-match-settings')));
+    await tester.pumpAndSettle();
+    expect(find.byType(SetOutcomePanel), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('phone landscape uses a 75-percent court and right icon rail', (

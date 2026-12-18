@@ -3,9 +3,12 @@ import 'package:flutter/services.dart';
 
 import '../../app/kaya_theme.dart';
 import 'models/live_match.dart';
+import 'models/match_settings.dart';
 import 'match_stats_screen.dart';
+import 'match_settings_screen.dart';
 import 'widgets/court_panel.dart';
 import 'widgets/quick_event_panel.dart';
+import 'widgets/set_outcome_panel.dart';
 
 class LiveMatchScreen extends StatefulWidget {
   const LiveMatchScreen({super.key});
@@ -26,6 +29,12 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
   int _rallyCounter = 22;
   int? _activeRallyNumber;
   CourtEnd _kayaEnd = CourtEnd.left;
+  MatchSettings _settings = const MatchSettings();
+  MatchTeam _firstServeTeamInSet = MatchTeam.kaya;
+  bool _decidingSetEndsChanged = false;
+  MatchTeam? _completedSetWinner;
+  MatchTeam? _matchWinner;
+  List<CompletedSetResult> _completedSets = [];
   bool _fullCourtMode = false;
   PendingCourtMarker? _pendingMarker;
   int _markerSequence = 0;
@@ -91,6 +100,12 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
         rallyCounter: _rallyCounter,
         activeRallyNumber: _activeRallyNumber,
         kayaEnd: _kayaEnd,
+        settings: _settings,
+        firstServeTeamInSet: _firstServeTeamInSet,
+        decidingSetEndsChanged: _decidingSetEndsChanged,
+        completedSetWinner: _completedSetWinner,
+        matchWinner: _matchWinner,
+        completedSets: List.of(_completedSets),
         pendingMarker: _pendingMarker,
         selectedPlayerNumber: _selectedPlayerNumber,
         kayaServing: _kayaServing,
@@ -118,6 +133,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
   }
 
   void _recordEvent(MatchEventType type) {
+    if (_completedSetWinner != null || _matchWinner != null) return;
     final hasPlayer = _selectedPlayerNumber != null;
     final isExplicitPoint = type.isExplicitPoint;
     if (_pendingMarker == null && !hasPlayer && !isExplicitPoint) return;
@@ -175,6 +191,10 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
       } else {
         _activeRallyNumber = rallyNumber;
       }
+      if (pointWinner != null) {
+        _applyDecidingSetEndChange();
+        _evaluateSetCompletion();
+      }
       _pendingMarker = null;
       _selectedPlayerNumber = null;
     });
@@ -193,6 +213,81 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
     setState(() {
       _saveSnapshot();
       _kayaEnd = _kayaEnd.opposite;
+    });
+  }
+
+  void _applyDecidingSetEndChange() {
+    if (_setNumber != 5 || _decidingSetEndsChanged) return;
+    if (_kayaPoints >= 8 || _rivalPoints >= 8) {
+      _kayaEnd = _kayaEnd.opposite;
+      _decidingSetEndsChanged = true;
+    }
+  }
+
+  void _evaluateSetCompletion() {
+    if (_completedSetWinner != null || _matchWinner != null) return;
+    final winner = _settings.winnerForSet(
+      setNumber: _setNumber,
+      kayaPoints: _kayaPoints,
+      rivalPoints: _rivalPoints,
+    );
+    if (winner == null) return;
+
+    _completedSetWinner = winner;
+    _completedSets = [
+      ..._completedSets,
+      CompletedSetResult(
+        setNumber: _setNumber,
+        kayaPoints: _kayaPoints,
+        rivalPoints: _rivalPoints,
+        winner: winner,
+        firstServingTeam: _firstServeTeamInSet,
+        kayaEnd: _kayaEnd,
+      ),
+    ];
+    if (winner == MatchTeam.kaya) {
+      _kayaSets++;
+      if (_kayaSets >= 3) _matchWinner = MatchTeam.kaya;
+    } else {
+      _rivalSets++;
+      if (_rivalSets >= 3) _matchWinner = MatchTeam.rival;
+    }
+  }
+
+  void _startNextSet(MatchTeam firstServer, CourtEnd kayaEnd) {
+    if (_completedSetWinner == null || _matchWinner != null) return;
+    setState(() {
+      _saveSnapshot();
+      _setNumber++;
+      _kayaPoints = 0;
+      _rivalPoints = 0;
+      _rotation = 1;
+      _rotationTurns = 0;
+      _rivalRotation = 1;
+      _playersAtPositions = List.of(mockStartingLineup);
+      _kayaServing = firstServer == MatchTeam.kaya;
+      _firstServeTeamInSet = firstServer;
+      _kayaEnd = kayaEnd;
+      _decidingSetEndsChanged = false;
+      _completedSetWinner = null;
+      _activeRallyNumber = null;
+      _pendingMarker = null;
+      _selectedPlayerNumber = null;
+    });
+  }
+
+  Future<void> _openSettings() async {
+    final updatedSettings = await Navigator.of(context).push<MatchSettings>(
+      MaterialPageRoute(
+        builder: (context) => MatchSettingsScreen(initialSettings: _settings),
+      ),
+    );
+    if (!mounted || updatedSettings == null) return;
+    setState(() {
+      _saveSnapshot();
+      _settings = updatedSettings;
+      _applyDecidingSetEndChange();
+      _evaluateSetCompletion();
     });
   }
 
@@ -222,6 +317,12 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
       _rallyCounter = previous.rallyCounter;
       _activeRallyNumber = previous.activeRallyNumber;
       _kayaEnd = previous.kayaEnd;
+      _settings = previous.settings;
+      _firstServeTeamInSet = previous.firstServeTeamInSet;
+      _decidingSetEndsChanged = previous.decidingSetEndsChanged;
+      _completedSetWinner = previous.completedSetWinner;
+      _matchWinner = previous.matchWinner;
+      _completedSets = List.of(previous.completedSets);
       _pendingMarker = previous.pendingMarker;
       _selectedPlayerNumber = previous.selectedPlayerNumber;
       _kayaServing = previous.kayaServing;
@@ -253,7 +354,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
             final courtFirst = constraints.maxWidth <= 1180;
             final phone = MediaQuery.sizeOf(context).shortestSide < 600;
             final showCourtLayoutToggle = constraints.maxWidth <= 1180;
-            final compact = phone || constraints.maxWidth < 900;
+            final compact = phone || constraints.maxWidth <= 1180;
             return Column(
               children: [
                 _MatchHeader(
@@ -269,6 +370,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                       _selectedPlayerNumber != null,
                   onUndo: _undo,
                   onStats: _openStats,
+                  onSettings: _openSettings,
                   showCourtLayoutToggle: showCourtLayoutToggle,
                   fullCourtMode: _fullCourtMode,
                   onToggleCourtLayout: () =>
@@ -282,7 +384,20 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                       compact ? 12 : 20,
                       compact ? 12 : 18,
                     ),
-                    child: showCourtLayoutToggle && _fullCourtMode
+                    child: _matchWinner != null || _completedSetWinner != null
+                        ? SetOutcomePanel(
+                            setNumber: _setNumber,
+                            kayaPoints: _kayaPoints,
+                            rivalPoints: _rivalPoints,
+                            kayaSets: _kayaSets,
+                            rivalSets: _rivalSets,
+                            setWinner: _completedSetWinner ?? _matchWinner!,
+                            matchWinner: _matchWinner,
+                            nextSetFirstServer: _firstServeTeamInSet.opposite,
+                            nextSetKayaEnd: _kayaEnd.opposite,
+                            onStartNextSet: _startNextSet,
+                          )
+                        : showCourtLayoutToggle && _fullCourtMode
                         ? SingleChildScrollView(
                             key: const ValueKey('phone-full-court-scroll'),
                             child: Column(
@@ -447,6 +562,7 @@ class _MatchHeader extends StatelessWidget {
     required this.canUndo,
     required this.onUndo,
     required this.onStats,
+    required this.onSettings,
     required this.showCourtLayoutToggle,
     required this.fullCourtMode,
     required this.onToggleCourtLayout,
@@ -461,6 +577,7 @@ class _MatchHeader extends StatelessWidget {
   final bool canUndo;
   final VoidCallback onUndo;
   final VoidCallback onStats;
+  final VoidCallback onSettings;
   final bool showCourtLayoutToggle;
   final bool fullCourtMode;
   final VoidCallback onToggleCourtLayout;
@@ -498,17 +615,21 @@ class _MatchHeader extends StatelessWidget {
                   _HeaderIconButton(
                     icon: Icons.undo_rounded,
                     tooltip: 'Undo last action',
+                    compact: compact,
                     onPressed: canUndo ? onUndo : null,
                   ),
                   if (showCourtLayoutToggle) ...[
-                    const SizedBox(width: 7),
+                    SizedBox(width: compact ? 2 : 7),
                     _CourtLayoutToggle(
                       fullCourtMode: fullCourtMode,
+                      compact: compact,
                       onPressed: onToggleCourtLayout,
                     ),
                   ],
-                  const SizedBox(width: 7),
+                  SizedBox(width: compact ? 2 : 7),
                   _StatsButton(compact: compact, onPressed: onStats),
+                  SizedBox(width: compact ? 2 : 7),
+                  _SettingsButton(compact: compact, onPressed: onSettings),
                 ],
               ),
             ),
@@ -549,13 +670,13 @@ class _KayaBrand extends StatelessWidget {
             children: [
               RichText(
                 maxLines: 1,
-                text: const TextSpan(
+                text: TextSpan(
                   style: TextStyle(
-                    fontSize: 15,
+                    fontSize: compact ? 13 : 15,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 0.1,
                   ),
-                  children: [
+                  children: const [
                     TextSpan(
                       text: 'KAYA ',
                       style: TextStyle(color: KayaColors.ink),
@@ -604,7 +725,7 @@ class _ScoreBoard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scoreSize = compact ? 27.0 : 32.0;
+    final scoreSize = compact ? 24.0 : 32.0;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -644,6 +765,7 @@ class _ScoreBoard extends StatelessWidget {
             ),
             Text(
               '$setNumber',
+              key: const ValueKey('current-set-number'),
               style: TextStyle(
                 color: KayaColors.ink,
                 fontSize: compact ? 12 : 14,
@@ -769,11 +891,13 @@ class _HeaderIconButton extends StatelessWidget {
   const _HeaderIconButton({
     required this.icon,
     required this.tooltip,
+    required this.compact,
     required this.onPressed,
   });
 
   final IconData icon;
   final String tooltip;
+  final bool compact;
   final VoidCallback? onPressed;
 
   @override
@@ -787,8 +911,8 @@ class _HeaderIconButton extends StatelessWidget {
           onTap: onPressed,
           borderRadius: BorderRadius.circular(12),
           child: SizedBox(
-            width: 40,
-            height: 40,
+            width: compact ? 36 : 40,
+            height: compact ? 36 : 40,
             child: Icon(
               icon,
               size: 19,
@@ -818,8 +942,8 @@ class _StatsButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         child: Padding(
           padding: EdgeInsets.symmetric(
-            horizontal: compact ? 10 : 14,
-            vertical: 10,
+            horizontal: compact ? 9 : 14,
+            vertical: compact ? 9 : 10,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -848,10 +972,12 @@ class _StatsButton extends StatelessWidget {
 class _CourtLayoutToggle extends StatelessWidget {
   const _CourtLayoutToggle({
     required this.fullCourtMode,
+    required this.compact,
     required this.onPressed,
   });
 
   final bool fullCourtMode;
+  final bool compact;
   final VoidCallback onPressed;
 
   @override
@@ -868,8 +994,8 @@ class _CourtLayoutToggle extends StatelessWidget {
           onTap: onPressed,
           borderRadius: BorderRadius.circular(12),
           child: SizedBox(
-            width: 40,
-            height: 40,
+            width: compact ? 36 : 40,
+            height: compact ? 36 : 40,
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 170),
               child: Icon(
@@ -881,6 +1007,54 @@ class _CourtLayoutToggle extends StatelessWidget {
                 size: 19,
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsButton extends StatelessWidget {
+  const _SettingsButton({required this.compact, required this.onPressed});
+
+  final bool compact;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: KayaColors.surface,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        key: const ValueKey('open-settings'),
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 9 : 12,
+            vertical: compact ? 9 : 10,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.settings_rounded,
+                color: KayaColors.ink,
+                size: 17,
+              ),
+              if (!compact) ...[
+                const SizedBox(width: 5),
+                const Text(
+                  'SETTINGS',
+                  style: TextStyle(
+                    color: KayaColors.ink,
+                    fontSize: 8,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
       ),
@@ -901,6 +1075,12 @@ class _MatchSnapshot {
     required this.rallyCounter,
     required this.activeRallyNumber,
     required this.kayaEnd,
+    required this.settings,
+    required this.firstServeTeamInSet,
+    required this.decidingSetEndsChanged,
+    required this.completedSetWinner,
+    required this.matchWinner,
+    required this.completedSets,
     required this.pendingMarker,
     required this.selectedPlayerNumber,
     required this.kayaServing,
@@ -919,6 +1099,12 @@ class _MatchSnapshot {
   final int rallyCounter;
   final int? activeRallyNumber;
   final CourtEnd kayaEnd;
+  final MatchSettings settings;
+  final MatchTeam firstServeTeamInSet;
+  final bool decidingSetEndsChanged;
+  final MatchTeam? completedSetWinner;
+  final MatchTeam? matchWinner;
+  final List<CompletedSetResult> completedSets;
   final PendingCourtMarker? pendingMarker;
   final int? selectedPlayerNumber;
   final bool kayaServing;
