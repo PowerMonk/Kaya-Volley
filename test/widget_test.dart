@@ -255,7 +255,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('stats navigate to a categorized full screen', (tester) async {
+  testWidgets('stats show a team-filtered, tappable point heatmap', (
+    tester,
+  ) async {
     _useViewport(tester, const Size(1280, 800));
     await _pumpLiveMatch(tester);
 
@@ -263,12 +265,32 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('open-stats')));
     await tester.pumpAndSettle();
     expect(find.byType(MatchStatsScreen), findsOneWidget);
-    expect(find.text('MATCH OBSERVATIONS'), findsOneWidget);
-    expect(find.text('Reception is turning into points'), findsOneWidget);
+    expect(find.text('POINT HEATMAP'), findsOneWidget);
+    expect(find.text('2 plotted · 0 unlocated'), findsOneWidget);
 
-    await tester.tap(find.text('PLAYERS'));
+    final court = tester.getRect(
+      find.byKey(const ValueKey('point-heatmap-court')),
+    );
+    await tester.tapAt(
+      Offset(court.left + court.width * 0.60, court.top + court.height * 0.83),
+    );
     await tester.pumpAndSettle();
-    expect(find.text('Valeria · #4'), findsOneWidget);
+    expect(
+      find.text('Kaya points · Rival court · Zone 4 · 1 point'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('RIVAL POINTS'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(
+      Offset(court.left + court.width * 0.15, court.top + court.height * 0.15),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Rival points · Kaya court · Zone 5 · 0 points'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('settings update the set target and detect a winner', (
@@ -420,14 +442,15 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('open-stats')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('ROTATIONS'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Rotation 5 is under pressure'), findsOneWidget);
+    expect(find.byKey(const ValueKey('point-heatmap-court')), findsOneWidget);
+    expect(find.text('KAYA POINTS'), findsOneWidget);
+    expect(find.text('RIVAL POINTS'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('large tablet stats cards are capped to half screen height', (
+  testWidgets('large tablet heatmap is capped to half screen height', (
     tester,
   ) async {
     const tabletSize = Size(1848, 1200);
@@ -436,12 +459,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('open-stats')));
     await tester.pumpAndSettle();
 
-    final card = tester.getRect(
-      find.byKey(
-        const ValueKey('observation-card-Reception is turning into points'),
-      ),
+    final court = tester.getRect(
+      find.byKey(const ValueKey('point-heatmap-court')),
     );
-    expect(card.height, lessThanOrEqualTo(tabletSize.height * 0.5));
+    expect(court.height, lessThanOrEqualTo(tabletSize.height * 0.5));
     expect(tester.takeException(), isNull);
   });
 }

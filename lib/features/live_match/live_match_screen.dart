@@ -54,6 +54,11 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
       pointWinner: MatchTeam.kaya,
       recordedAt: DateTime(2026, 5, 14, 18, 31),
       playerNumber: 4,
+      courtLocation: const CourtLocation(
+        team: MatchTeam.rival,
+        position: Offset(0.82, 0.24),
+        teamEndAtCapture: CourtEnd.right,
+      ),
     ),
     MatchEvent(
       type: MatchEventType.pass,
@@ -80,6 +85,11 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
       pointWinner: MatchTeam.kaya,
       recordedAt: DateTime(2026, 5, 14, 18, 29),
       playerNumber: 4,
+      courtLocation: const CourtLocation(
+        team: MatchTeam.rival,
+        position: Offset(0.35, 0.72),
+        teamEndAtCapture: CourtEnd.right,
+      ),
     ),
   ];
   final List<_MatchSnapshot> _undoStack = [];
@@ -340,6 +350,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
           kayaSets: _kayaSets,
           rivalSets: _rivalSets,
           setNumber: _setNumber,
+          events: _events,
         ),
       ),
     );
