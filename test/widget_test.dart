@@ -267,6 +267,15 @@ void main() {
     expect(find.byType(MatchStatsScreen), findsOneWidget);
     expect(find.text('POINT HEATMAP'), findsOneWidget);
     expect(find.text('2 plotted · 0 unlocated'), findsOneWidget);
+    expect(find.text('KAYA HALF'), findsOneWidget);
+    expect(find.text('RIVAL HALF'), findsOneWidget);
+    expect(find.text('NET'), findsOneWidget);
+    expect(find.text('BACK ROW'), findsNWidgets(2));
+    expect(find.text('FRONT ROW · 3M'), findsNWidgets(2));
+    expect(
+      tester.getRect(find.byKey(const ValueKey('heatmap-team-switch'))).height,
+      greaterThanOrEqualTo(60),
+    );
 
     final court = tester.getRect(
       find.byKey(const ValueKey('point-heatmap-court')),
@@ -450,7 +459,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('large tablet heatmap is capped to half screen height', (
+  testWidgets('large tablet heatmap is capped to fit its viewport', (
     tester,
   ) async {
     const tabletSize = Size(1848, 1200);
@@ -462,7 +471,7 @@ void main() {
     final court = tester.getRect(
       find.byKey(const ValueKey('point-heatmap-court')),
     );
-    expect(court.height, lessThanOrEqualTo(tabletSize.height * 0.5));
+    expect(court.height, lessThanOrEqualTo(tabletSize.height * 0.56));
     expect(tester.takeException(), isNull);
   });
 }
