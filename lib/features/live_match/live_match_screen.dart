@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../app/kaya_theme.dart';
 import 'models/live_match.dart';
 import 'models/match_settings.dart';
+import 'match_heatmap_screen.dart';
 import 'match_stats_screen.dart';
 import 'match_settings_screen.dart';
 import 'widgets/court_panel.dart';
@@ -350,6 +351,20 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
           kayaSets: _kayaSets,
           rivalSets: _rivalSets,
           setNumber: _setNumber,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openHeatmap() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => MatchHeatmapScreen(
+          kayaPoints: _kayaPoints,
+          rivalPoints: _rivalPoints,
+          kayaSets: _kayaSets,
+          rivalSets: _rivalSets,
+          setNumber: _setNumber,
           events: _events,
         ),
       ),
@@ -381,6 +396,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                       _selectedPlayerNumber != null,
                   onUndo: _undo,
                   onStats: _openStats,
+                  onHeatmap: _openHeatmap,
                   onSettings: _openSettings,
                   showCourtLayoutToggle: showCourtLayoutToggle,
                   fullCourtMode: _fullCourtMode,
@@ -573,6 +589,7 @@ class _MatchHeader extends StatelessWidget {
     required this.canUndo,
     required this.onUndo,
     required this.onStats,
+    required this.onHeatmap,
     required this.onSettings,
     required this.showCourtLayoutToggle,
     required this.fullCourtMode,
@@ -588,6 +605,7 @@ class _MatchHeader extends StatelessWidget {
   final bool canUndo;
   final VoidCallback onUndo;
   final VoidCallback onStats;
+  final VoidCallback onHeatmap;
   final VoidCallback onSettings;
   final bool showCourtLayoutToggle;
   final bool fullCourtMode;
@@ -630,16 +648,18 @@ class _MatchHeader extends StatelessWidget {
                     onPressed: canUndo ? onUndo : null,
                   ),
                   if (showCourtLayoutToggle) ...[
-                    SizedBox(width: compact ? 2 : 7),
+                    SizedBox(width: compact ? 0 : 7),
                     _CourtLayoutToggle(
                       fullCourtMode: fullCourtMode,
                       compact: compact,
                       onPressed: onToggleCourtLayout,
                     ),
                   ],
-                  SizedBox(width: compact ? 2 : 7),
+                  SizedBox(width: compact ? 0 : 7),
                   _StatsButton(compact: compact, onPressed: onStats),
-                  SizedBox(width: compact ? 2 : 7),
+                  SizedBox(width: compact ? 0 : 7),
+                  _HeatmapButton(compact: compact, onPressed: onHeatmap),
+                  SizedBox(width: compact ? 0 : 7),
                   _SettingsButton(compact: compact, onPressed: onSettings),
                 ],
               ),
@@ -922,7 +942,7 @@ class _HeaderIconButton extends StatelessWidget {
           onTap: onPressed,
           borderRadius: BorderRadius.circular(12),
           child: SizedBox(
-            width: compact ? 36 : 40,
+            width: compact ? 34 : 40,
             height: compact ? 36 : 40,
             child: Icon(
               icon,
@@ -953,7 +973,7 @@ class _StatsButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         child: Padding(
           padding: EdgeInsets.symmetric(
-            horizontal: compact ? 9 : 14,
+            horizontal: compact ? 6 : 14,
             vertical: compact ? 9 : 10,
           ),
           child: Row(
@@ -973,6 +993,57 @@ class _StatsButton extends StatelessWidget {
                 ),
               ],
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HeatmapButton extends StatelessWidget {
+  const _HeatmapButton({required this.compact, required this.onPressed});
+
+  final bool compact;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Open point heatmap',
+      child: Material(
+        color: KayaColors.ink,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          key: const ValueKey('open-heatmap'),
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 6 : 12,
+              vertical: compact ? 9 : 10,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.grid_4x4_rounded,
+                  color: Colors.white,
+                  size: 17,
+                ),
+                if (!compact) ...[
+                  const SizedBox(width: 6),
+                  const Text(
+                    'HEATMAP',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 8,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1005,7 +1076,7 @@ class _CourtLayoutToggle extends StatelessWidget {
           onTap: onPressed,
           borderRadius: BorderRadius.circular(12),
           child: SizedBox(
-            width: compact ? 36 : 40,
+            width: compact ? 34 : 40,
             height: compact ? 36 : 40,
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 170),
@@ -1042,7 +1113,7 @@ class _SettingsButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         child: Padding(
           padding: EdgeInsets.symmetric(
-            horizontal: compact ? 9 : 12,
+            horizontal: compact ? 6 : 12,
             vertical: compact ? 9 : 10,
           ),
           child: Row(

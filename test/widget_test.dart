@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kaya_volley/app/kaya_theme.dart';
 import 'package:kaya_volley/features/live_match/live_match_screen.dart';
 import 'package:kaya_volley/features/live_match/models/live_match.dart';
+import 'package:kaya_volley/features/live_match/match_heatmap_screen.dart';
 import 'package:kaya_volley/features/live_match/match_settings_screen.dart';
 import 'package:kaya_volley/features/live_match/match_stats_screen.dart';
 import 'package:kaya_volley/features/live_match/widgets/set_outcome_panel.dart';
@@ -255,7 +256,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('stats show a team-filtered, tappable point heatmap', (
+  testWidgets('stats and heatmap buttons open separate screens', (
     tester,
   ) async {
     _useViewport(tester, const Size(1280, 800));
@@ -265,8 +266,19 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('open-stats')));
     await tester.pumpAndSettle();
     expect(find.byType(MatchStatsScreen), findsOneWidget);
+    expect(find.byType(MatchHeatmapScreen), findsNothing);
+    expect(find.text('MATCH OBSERVATIONS'), findsOneWidget);
+    expect(find.text('Reception is turning into points'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('stats-back')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('open-heatmap')));
+    await tester.pumpAndSettle();
+    expect(find.byType(MatchStatsScreen), findsNothing);
+    expect(find.byType(MatchHeatmapScreen), findsOneWidget);
     expect(find.text('POINT HEATMAP'), findsOneWidget);
-    expect(find.text('2 plotted · 0 unlocated'), findsOneWidget);
+    expect(find.text('2 Plotted'), findsOneWidget);
+    expect(find.text('0 Unlocated'), findsOneWidget);
     expect(find.text('KAYA HALF'), findsOneWidget);
     expect(find.text('RIVAL HALF'), findsOneWidget);
     expect(find.text('NET'), findsOneWidget);
@@ -280,6 +292,8 @@ void main() {
     final court = tester.getRect(
       find.byKey(const ValueKey('point-heatmap-court')),
     );
+    expect(tester.getRect(find.text('KAYA HALF')).left, court.left);
+    expect(tester.getRect(find.text('RIVAL HALF')).right, court.right);
     await tester.tapAt(
       Offset(court.left + court.width * 0.60, court.top + court.height * 0.83),
     );
@@ -289,8 +303,19 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(find.text('RIVAL POINTS'));
+    final indicatorStart = tester.getRect(
+      find.byKey(const ValueKey('heatmap-sliding-indicator')),
+    );
+    expect(
+      tester.widget<AnimatedAlign>(find.byType(AnimatedAlign)).duration,
+      const Duration(milliseconds: 320),
+    );
+    await tester.tap(find.byKey(const ValueKey('heatmap-team-rival')));
     await tester.pumpAndSettle();
+    final indicatorEnd = tester.getRect(
+      find.byKey(const ValueKey('heatmap-sliding-indicator')),
+    );
+    expect(indicatorEnd.left, greaterThan(indicatorStart.left));
     await tester.tapAt(
       Offset(court.left + court.width * 0.15, court.top + court.height * 0.15),
     );
@@ -434,7 +459,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('phone stats fit the compact viewport', (tester) async {
+  testWidgets('phone heatmap fits the compact viewport', (tester) async {
     const phoneSize = Size(667, 375);
     _useViewport(tester, phoneSize);
     await tester.pumpWidget(
@@ -449,7 +474,7 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.byKey(const ValueKey('open-stats')));
+    await tester.tap(find.byKey(const ValueKey('open-heatmap')));
     await tester.pumpAndSettle();
     await tester.pumpAndSettle();
 
@@ -465,7 +490,7 @@ void main() {
     const tabletSize = Size(1848, 1200);
     _useViewport(tester, tabletSize);
     await _pumpLiveMatch(tester);
-    await tester.tap(find.byKey(const ValueKey('open-stats')));
+    await tester.tap(find.byKey(const ValueKey('open-heatmap')));
     await tester.pumpAndSettle();
 
     final court = tester.getRect(

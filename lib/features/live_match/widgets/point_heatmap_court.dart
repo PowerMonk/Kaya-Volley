@@ -96,7 +96,23 @@ class _PointHeatmapCourtPainter extends CustomPainter {
     for (final team in MatchTeam.values) {
       for (var number = 1; number <= 6; number++) {
         final zone = PointHeatmapZone(courtTeam: team, number: number);
-        final bounds = _rectFor(zone, size).deflate(3);
+        var bounds = _rectFor(zone, size).deflate(3);
+        if (zone.number >= 2 && zone.number <= 4) {
+          final netClearance = (size.width * 0.023).clamp(4.0, 12.0).toDouble();
+          bounds = zone.courtTeam == MatchTeam.kaya
+              ? Rect.fromLTRB(
+                  bounds.left,
+                  bounds.top,
+                  bounds.right - netClearance,
+                  bounds.bottom,
+                )
+              : Rect.fromLTRB(
+                  bounds.left + netClearance,
+                  bounds.top,
+                  bounds.right,
+                  bounds.bottom,
+                );
+        }
         final borderRadius = RRect.fromRectAndRadius(
           bounds,
           const Radius.circular(11),

@@ -3,9 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../app/kaya_theme.dart';
-import 'models/live_match.dart';
-import 'models/point_heatmap.dart';
-import 'widgets/point_heatmap_court.dart';
+
+enum ObservationGroup { team, players, rotations }
 
 class MatchStatsScreen extends StatefulWidget {
   const MatchStatsScreen({
@@ -14,7 +13,6 @@ class MatchStatsScreen extends StatefulWidget {
     required this.kayaSets,
     required this.rivalSets,
     required this.setNumber,
-    required this.events,
     super.key,
   });
 
@@ -23,28 +21,19 @@ class MatchStatsScreen extends StatefulWidget {
   final int kayaSets;
   final int rivalSets;
   final int setNumber;
-  final List<MatchEvent> events;
 
   @override
   State<MatchStatsScreen> createState() => _MatchStatsScreenState();
 }
 
 class _MatchStatsScreenState extends State<MatchStatsScreen> {
-  MatchTeam _selectedTeam = MatchTeam.kaya;
-  PointHeatmapZone? _selectedZone;
-
-  PointHeatmapStats get _stats => PointHeatmapStats.fromEvents(
-    events: widget.events,
-    setNumber: widget.setNumber,
-    scoringTeam: _selectedTeam,
-  );
+  ObservationGroup _selectedGroup = ObservationGroup.team;
 
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
     final compact = size.shortestSide < 600 || size.width < 760;
-    final stats = _stats;
-
+    final tablet = size.shortestSide >= 600;
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -68,7 +57,7 @@ class _MatchStatsScreenState extends State<MatchStatsScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'POINT HEATMAP',
+                            'MATCH OBSERVATIONS',
                             style: TextStyle(
                               color: KayaColors.ink,
                               fontSize: compact ? 12 : 15,
@@ -77,7 +66,7 @@ class _MatchStatsScreenState extends State<MatchStatsScreen> {
                             ),
                           ),
                           Text(
-                            'Set ${widget.setNumber} · score locations by zone',
+                            'Set ${widget.setNumber} · evidence for the next timeout',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -105,74 +94,98 @@ class _MatchStatsScreenState extends State<MatchStatsScreen> {
                 compact ? 14 : 22,
                 2,
                 compact ? 14 : 22,
-                compact ? 8 : 12,
+                10,
               ),
-              child: _HeatmapControls(
-                stats: stats,
-                selectedTeam: _selectedTeam,
-                compact: compact,
-                onTeamSelected: (team) => setState(() {
-                  _selectedTeam = team;
-                  _selectedZone = null;
-                }),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SegmentedButton<ObservationGroup>(
+                      showSelectedIcon: false,
+                      style: ButtonStyle(
+                        visualDensity: VisualDensity.compact,
+                        textStyle: WidgetStateProperty.all(
+                          TextStyle(
+                            fontSize: compact ? 9 : 10,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.55,
+                          ),
+                        ),
+                        padding: WidgetStateProperty.all(
+                          EdgeInsets.symmetric(
+                            horizontal: compact ? 8 : 18,
+                            vertical: compact ? 8 : 10,
+                          ),
+                        ),
+                      ),
+                      segments: const [
+                        ButtonSegment(
+                          value: ObservationGroup.team,
+                          icon: Icon(Icons.groups_2_outlined, size: 16),
+                          label: Text('TEAM'),
+                        ),
+                        ButtonSegment(
+                          value: ObservationGroup.players,
+                          icon: Icon(Icons.person_outline_rounded, size: 16),
+                          label: Text('PLAYERS'),
+                        ),
+                        ButtonSegment(
+                          value: ObservationGroup.rotations,
+                          icon: Icon(Icons.sync_alt_rounded, size: 16),
+                          label: Text('ROTATIONS'),
+                        ),
+                      ],
+                      selected: {_selectedGroup},
+                      onSelectionChanged: (selection) {
+                        setState(() => _selectedGroup = selection.first);
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  const _SampleDataTag(),
+                ],
               ),
             ),
             Expanded(
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
                   compact ? 14 : 22,
-                  2,
+                  0,
                   compact ? 14 : 22,
                   compact ? 12 : 20,
                 ),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1480),
-                    child: Column(
-                      children: [
-                        _CourtHalfLabels(
-                          selectedTeam: _selectedTeam,
-                          compact: compact,
-                        ),
-                        SizedBox(height: compact ? 5 : 8),
-                        Expanded(
-                          child: LayoutBuilder(
-                            builder: (context, constraints) {
-                              final courtHeight = math.min(
-                                math.min(
-                                  constraints.maxHeight,
-                                  MediaQuery.sizeOf(context).height * 0.56,
-                                ),
-                                constraints.maxWidth / 2,
-                              );
-                              return Center(
-                                child: SizedBox(
-                                  width: courtHeight * 2,
-                                  height: courtHeight,
-                                  child: PointHeatmapCourt(
-                                    stats: stats,
-                                    selectedZone: _selectedZone,
-                                    onZoneSelected: (zone) =>
-                                        setState(() => _selectedZone = zone),
-                                  ),
-                                ),
-                              );
-                            },
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final observations = _observationsFor(_selectedGroup);
+                    final cardWidth = (constraints.maxWidth * 0.31)
+                        .clamp(compact ? 230.0 : 270.0, 360.0)
+                        .toDouble();
+                    final cardHeight = tablet
+                        ? math.min(
+                            constraints.maxHeight,
+                            MediaQuery.sizeOf(context).height * 0.5,
+                          )
+                        : constraints.maxHeight;
+                    return Center(
+                      child: SizedBox(
+                        height: cardHeight,
+                        child: ListView.separated(
+                          key: ValueKey('observations-${_selectedGroup.name}'),
+                          scrollDirection: Axis.horizontal,
+                          itemCount: observations.length,
+                          separatorBuilder: (context, index) =>
+                              const SizedBox(width: 12),
+                          itemBuilder: (context, index) => SizedBox(
+                            width: cardWidth,
+                            height: cardHeight,
+                            child: _ObservationCard(
+                              observation: observations[index],
+                              compact: !tablet,
+                            ),
                           ),
                         ),
-                        SizedBox(height: compact ? 7 : 10),
-                        _SelectedZoneSummary(
-                          team: _selectedTeam,
-                          zone: _selectedZone,
-                          count: _selectedZone == null
-                              ? null
-                              : stats.countFor(_selectedZone!),
-                          stats: stats,
-                          compact: compact,
-                        ),
-                      ],
-                    ),
-                  ),
+                      ),
+                    );
+                  },
                 ),
               ),
             ),
@@ -181,484 +194,439 @@ class _MatchStatsScreenState extends State<MatchStatsScreen> {
       ),
     );
   }
+
+  List<_Observation> _observationsFor(ObservationGroup group) {
+    return switch (group) {
+      ObservationGroup.team => const [
+        _Observation(
+          category: 'SIDE-OUT',
+          title: 'Reception is turning into points',
+          value: '67%',
+          valueLabel: 'side-out rate',
+          description:
+              'Kaya won 4 of the last 6 rallies after receiving serve.',
+          evidence: '4 / 6 rallies · set 2',
+          confidence: 'EARLY SIGNAL',
+          icon: Icons.trending_up_rounded,
+          accent: KayaColors.blue,
+        ),
+        _Observation(
+          category: 'SERVE PRESSURE',
+          title: 'The serve is creating pressure',
+          value: '3',
+          valueLabel: 'point events in 7 serves',
+          description:
+              'Aces and opponent errors are contributing to Kaya’s run.',
+          evidence: '3 / 7 serves · this set',
+          confidence: 'DEMO THRESHOLD MET',
+          icon: Icons.sports_volleyball_rounded,
+          accent: KayaColors.orange,
+        ),
+        _Observation(
+          category: 'POINT SOURCE',
+          title: 'Errors are worth tracking',
+          value: '4',
+          valueLabel: 'points from rival errors',
+          description:
+              'Keep distinguishing forced pressure from unforced errors.',
+          evidence: '4 points · set 2',
+          confidence: 'SAMPLE DATA',
+          icon: Icons.fact_check_outlined,
+          accent: KayaColors.olive,
+        ),
+      ],
+      ObservationGroup.players => const [
+        _Observation(
+          category: 'SERVE',
+          title: 'Valeria · #4',
+          value: '3',
+          valueLabel: 'point events',
+          description: '2 aces and 1 opponent error across her last 7 serves.',
+          evidence: '7 serves · this set',
+          confidence: 'DEMO THRESHOLD MET',
+          icon: Icons.sports_volleyball_rounded,
+          accent: KayaColors.orange,
+        ),
+        _Observation(
+          category: 'ATTACK',
+          title: 'Daniela · #13',
+          value: '5',
+          valueLabel: 'kills in set 2',
+          description: 'Three came from the left pin in the sample log.',
+          evidence: '5 kills · 8 attempts',
+          confidence: 'SMALL SAMPLE',
+          icon: Icons.north_east_rounded,
+          accent: KayaColors.blue,
+        ),
+        _Observation(
+          category: 'RECEPTION',
+          title: 'Lucía · #9',
+          value: '2.6',
+          valueLabel: 'pass average',
+          description: 'Her last five receptions have stayed playable.',
+          evidence: '5 receptions · set 2',
+          confidence: 'SAMPLE DATA',
+          icon: Icons.back_hand_outlined,
+          accent: KayaColors.olive,
+        ),
+      ],
+      ObservationGroup.rotations => const [
+        _Observation(
+          category: 'STRONG ROTATION',
+          title: 'Rotation 1 is scoring',
+          value: '4 / 6',
+          valueLabel: 'rallies won',
+          description: 'This is Kaya’s most productive recent rotation.',
+          evidence: '6 rallies · set 2',
+          confidence: 'EARLY SIGNAL',
+          icon: Icons.trending_up_rounded,
+          accent: KayaColors.blue,
+        ),
+        _Observation(
+          category: 'ROTATION WATCH',
+          title: 'Rotation 5 is under pressure',
+          value: '3 / 4',
+          valueLabel: 'rallies conceded',
+          description:
+              'Check the matchup and reception pattern before the next serve.',
+          evidence: '4 rallies · set 2',
+          confidence: 'SMALL SAMPLE',
+          icon: Icons.sync_problem_rounded,
+          accent: KayaColors.orange,
+        ),
+        _Observation(
+          category: 'SIDE-OUT',
+          title: 'Rotation 2 holds serve',
+          value: '75%',
+          valueLabel: 'side-out rate',
+          description: 'A steady rotation in the sample match data.',
+          evidence: '6 / 8 rallies · set 2',
+          confidence: 'SAMPLE DATA',
+          icon: Icons.shield_outlined,
+          accent: KayaColors.olive,
+        ),
+      ],
+    };
+  }
 }
 
-class _HeatmapControls extends StatelessWidget {
-  const _HeatmapControls({
-    required this.stats,
-    required this.selectedTeam,
-    required this.compact,
-    required this.onTeamSelected,
+class _Observation {
+  const _Observation({
+    required this.category,
+    required this.title,
+    required this.value,
+    required this.valueLabel,
+    required this.description,
+    required this.evidence,
+    required this.confidence,
+    required this.icon,
+    required this.accent,
   });
 
-  final PointHeatmapStats stats;
-  final MatchTeam selectedTeam;
+  final String category;
+  final String title;
+  final String value;
+  final String valueLabel;
+  final String description;
+  final String evidence;
+  final String confidence;
+  final IconData icon;
+  final Color accent;
+}
+
+class _ObservationCard extends StatefulWidget {
+  const _ObservationCard({required this.observation, required this.compact});
+
+  final _Observation observation;
   final bool compact;
-  final ValueChanged<MatchTeam> onTeamSelected;
+
+  @override
+  State<_ObservationCard> createState() => _ObservationCardState();
+}
+
+class _ObservationCardState extends State<_ObservationCard> {
+  bool? _useful;
 
   @override
   Widget build(BuildContext context) {
-    final landscapeCompact = compact && MediaQuery.sizeOf(context).width >= 620;
-    final teamSwitch = _TeamHeatmapSwitch(
-      selectedTeam: selectedTeam,
-      compact: compact,
-      onSelected: onTeamSelected,
-    );
-    final summary = _PointEventSummary(stats: stats, compact: compact);
-    final legend = _HeatmapLegend(compact: compact);
-
-    if (compact && !landscapeCompact) {
-      return Column(
+    final observation = widget.observation;
+    final compact = widget.compact;
+    return Container(
+      key: ValueKey('observation-card-${observation.title}'),
+      padding: EdgeInsets.all(compact ? 11 : 16),
+      decoration: BoxDecoration(
+        color: KayaColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: KayaColors.line),
+        boxShadow: [
+          BoxShadow(
+            color: KayaColors.ink.withValues(alpha: 0.035),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          teamSwitch,
-          const SizedBox(height: 8),
           Row(
             children: [
-              Expanded(child: summary),
-              const SizedBox(width: 8),
-              legend,
+              Container(
+                width: compact ? 30 : 36,
+                height: compact ? 30 : 36,
+                decoration: BoxDecoration(
+                  color: observation.accent.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(compact ? 10 : 12),
+                ),
+                child: Icon(
+                  observation.icon,
+                  color: observation.accent,
+                  size: compact ? 16 : 19,
+                ),
+              ),
+              const Spacer(),
+              _ObservationTag(
+                label: observation.category,
+                color: observation.accent,
+              ),
+            ],
+          ),
+          SizedBox(height: compact ? 8 : 17),
+          Text(
+            observation.title,
+            maxLines: compact ? 1 : 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: KayaColors.ink,
+              fontSize: compact ? 12 : 15,
+              height: 1.15,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          SizedBox(height: compact ? 8 : 14),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Flexible(
+                child: Text(
+                  observation.value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: observation.accent,
+                    fontSize: compact ? 24 : 30,
+                    height: 1,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -1.2,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: Text(
+                    observation.valueLabel,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: KayaColors.muted,
+                      fontSize: compact ? 8 : 9,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: compact ? 8 : 12),
+          if (compact)
+            Text(
+              observation.description,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: KayaColors.muted,
+                fontSize: 9,
+                height: 1.25,
+              ),
+            )
+          else
+            Expanded(
+              child: Text(
+                observation.description,
+                maxLines: 4,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: KayaColors.muted,
+                  fontSize: 11,
+                  height: 1.4,
+                ),
+              ),
+            ),
+          Divider(height: compact ? 10 : 1, color: KayaColors.line),
+          SizedBox(height: compact ? 5 : 10),
+          Row(
+            children: [
+              Icon(
+                Icons.fact_check_outlined,
+                size: compact ? 12 : 14,
+                color: KayaColors.muted,
+              ),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  observation.evidence,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: KayaColors.ink,
+                    fontSize: compact ? 8 : 9,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              if (!compact) ...[
+                const SizedBox(width: 6),
+                Text(
+                  observation.confidence,
+                  maxLines: 1,
+                  style: const TextStyle(
+                    color: KayaColors.muted,
+                    fontSize: 7,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.25,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          SizedBox(height: compact ? 4 : 8),
+          Row(
+            children: [
+              if (!compact)
+                const Text(
+                  'USEFUL?',
+                  style: TextStyle(
+                    color: KayaColors.muted,
+                    fontSize: 8,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.45,
+                  ),
+                ),
+              const Spacer(),
+              _ObservationFeedback(
+                label: 'Yes',
+                icon: Icons.thumb_up_alt_outlined,
+                selected: _useful == true,
+                color: KayaColors.green,
+                compact: compact,
+                onTap: () =>
+                    setState(() => _useful = _useful == true ? null : true),
+              ),
+              const SizedBox(width: 6),
+              _ObservationFeedback(
+                label: 'No',
+                icon: Icons.thumb_down_alt_outlined,
+                selected: _useful == false,
+                color: KayaColors.red,
+                compact: compact,
+                onTap: () =>
+                    setState(() => _useful = _useful == false ? null : false),
+              ),
             ],
           ),
         ],
-      );
-    }
-
-    return Row(
-      children: [
-        Expanded(flex: landscapeCompact ? 2 : 1, child: summary),
-        SizedBox(width: compact ? 8 : 16),
-        if (landscapeCompact)
-          Expanded(flex: 3, child: teamSwitch)
-        else
-          teamSwitch,
-        if (!landscapeCompact) const Spacer(),
-        if (landscapeCompact) const SizedBox(width: 8),
-        legend,
-      ],
-    );
-  }
-}
-
-class _TeamHeatmapSwitch extends StatelessWidget {
-  const _TeamHeatmapSwitch({
-    required this.selectedTeam,
-    required this.compact,
-    required this.onSelected,
-  });
-
-  final MatchTeam selectedTeam;
-  final bool compact;
-  final ValueChanged<MatchTeam> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      key: const ValueKey('heatmap-team-switch'),
-      width: compact ? double.infinity : 390,
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: KayaColors.surface,
-        border: Border.all(color: KayaColors.line),
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: [
-          BoxShadow(
-            color: KayaColors.ink.withValues(alpha: 0.045),
-            blurRadius: 12,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: _TeamHeatmapOption(
-              team: MatchTeam.kaya,
-              selected: selectedTeam == MatchTeam.kaya,
-              compact: compact,
-              onTap: () => onSelected(MatchTeam.kaya),
-            ),
-          ),
-          Expanded(
-            child: _TeamHeatmapOption(
-              team: MatchTeam.rival,
-              selected: selectedTeam == MatchTeam.rival,
-              compact: compact,
-              onTap: () => onSelected(MatchTeam.rival),
-            ),
-          ),
-        ],
       ),
     );
   }
 }
 
-class _TeamHeatmapOption extends StatelessWidget {
-  const _TeamHeatmapOption({
-    required this.team,
+class _ObservationFeedback extends StatelessWidget {
+  const _ObservationFeedback({
+    required this.label,
+    required this.icon,
     required this.selected,
+    required this.color,
     required this.compact,
     required this.onTap,
   });
 
-  final MatchTeam team;
+  final String label;
+  final IconData icon;
   final bool selected;
+  final Color color;
   final bool compact;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final teamName = team == MatchTeam.kaya ? 'KAYA' : 'RIVAL';
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: 'Show $teamName points heatmap',
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        decoration: BoxDecoration(
-          color: selected ? KayaColors.blueSoft : Colors.transparent,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: selected
-                ? KayaColors.blue.withValues(alpha: 0.25)
-                : Colors.transparent,
-          ),
-        ),
-        child: InkWell(
-          key: ValueKey('heatmap-team-${team.name}'),
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(18),
-          child: SizedBox(
-            height: compact ? 46 : 54,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  Icons.groups_2_outlined,
-                  size: compact ? 18 : 20,
-                  color: selected ? KayaColors.blue : KayaColors.muted,
-                ),
-                SizedBox(width: compact ? 7 : 9),
-                Flexible(
-                  child: Text(
-                    '$teamName POINTS',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: selected ? KayaColors.ink : KayaColors.muted,
-                      fontSize: compact ? 11 : 13,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 0.55,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PointEventSummary extends StatelessWidget {
-  const _PointEventSummary({required this.stats, required this.compact});
-
-  final PointHeatmapStats stats;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final summary = stats.pointEventCount == 0
-        ? 'No point events logged'
-        : '${stats.plottedPointCount} plotted · ${stats.unlocatedPointCount} unlocated';
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: compact ? 10 : 14,
-        vertical: compact ? 9 : 12,
-      ),
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
       decoration: BoxDecoration(
-        color: KayaColors.surface,
-        border: Border.all(color: KayaColors.line),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.place_outlined,
-            size: compact ? 17 : 19,
-            color: KayaColors.blue,
-          ),
-          SizedBox(width: compact ? 6 : 8),
-          Flexible(
-            child: Text(
-              summary,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: KayaColors.ink,
-                fontSize: compact ? 10 : 12,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _HeatmapLegend extends StatelessWidget {
-  const _HeatmapLegend({required this.compact});
-
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final barWidth = compact ? 58.0 : 82.0;
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: compact ? 9 : 12,
-        vertical: compact ? 9 : 12,
-      ),
-      decoration: BoxDecoration(
-        color: KayaColors.surface,
-        border: Border.all(color: KayaColors.line),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            'LOW',
-            style: TextStyle(
-              color: KayaColors.muted,
-              fontSize: compact ? 8 : 9,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-          const SizedBox(width: 6),
-          Container(
-            width: barWidth,
-            height: 9,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(5),
-              gradient: const LinearGradient(
-                colors: pointHeatmapPalette,
-                stops: pointHeatmapPaletteStops,
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            'HIGH',
-            style: TextStyle(
-              color: KayaColors.muted,
-              fontSize: compact ? 8 : 9,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CourtHalfLabels extends StatelessWidget {
-  const _CourtHalfLabels({required this.selectedTeam, required this.compact});
-
-  final MatchTeam selectedTeam;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = TextStyle(
-      color: KayaColors.ink,
-      fontSize: compact ? 10 : 14,
-      fontWeight: FontWeight.w900,
-      letterSpacing: 0.7,
-    );
-    final subStyle = TextStyle(
-      color: KayaColors.muted,
-      fontSize: compact ? 8 : 10,
-      fontWeight: FontWeight.w600,
-    );
-    return Row(
-      children: [
-        Expanded(
-          child: Row(
-            children: [
-              const _HalfMarker(color: KayaColors.blue),
-              SizedBox(width: compact ? 6 : 9),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('KAYA HALF', style: style),
-                  Text(
-                    selectedTeam == MatchTeam.kaya
-                        ? 'Defense side'
-                        : 'Attack side',
-                    style: subStyle,
-                  ),
-                ],
-              ),
-            ],
-          ),
+        color: selected ? color.withValues(alpha: 0.10) : KayaColors.surface,
+        border: Border.all(
+          color: selected ? color.withValues(alpha: 0.4) : KayaColors.line,
         ),
-        Container(
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(9),
+        child: Padding(
           padding: EdgeInsets.symmetric(
-            horizontal: compact ? 10 : 14,
-            vertical: compact ? 5 : 7,
-          ),
-          decoration: BoxDecoration(
-            color: KayaColors.ink,
-            borderRadius: BorderRadius.circular(20),
+            horizontal: compact ? 5 : 7,
+            vertical: compact ? 3 : 5,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                Icons.grid_4x4_rounded,
-                size: compact ? 11 : 13,
-                color: const Color(0xFF9DE1D5),
+                icon,
+                size: compact ? 10 : 12,
+                color: selected ? color : KayaColors.muted,
               ),
-              const SizedBox(width: 5),
+              const SizedBox(width: 4),
               Text(
-                'NET',
-                style: style.copyWith(
-                  color: Colors.white,
-                  fontSize: compact ? 8 : 9,
+                label,
+                style: TextStyle(
+                  color: selected ? color : KayaColors.muted,
+                  fontSize: compact ? 7 : 8,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
             ],
           ),
         ),
-        Expanded(
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text('RIVAL HALF', style: style),
-                  Text(
-                    selectedTeam == MatchTeam.rival
-                        ? 'Defense side'
-                        : 'Attack side',
-                    style: subStyle,
-                  ),
-                ],
-              ),
-              SizedBox(width: compact ? 6 : 9),
-              const _HalfMarker(color: KayaColors.orange),
-            ],
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
 
-class _HalfMarker extends StatelessWidget {
-  const _HalfMarker({required this.color});
+class _ObservationTag extends StatelessWidget {
+  const _ObservationTag({required this.label, required this.color});
 
+  final String label;
   final Color color;
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: 9,
-    height: 9,
-    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-  );
-}
-
-class _SelectedZoneSummary extends StatelessWidget {
-  const _SelectedZoneSummary({
-    required this.team,
-    required this.zone,
-    required this.count,
-    required this.stats,
-    required this.compact,
-  });
-
-  final MatchTeam team;
-  final PointHeatmapZone? zone;
-  final int? count;
-  final PointHeatmapStats stats;
-  final bool compact;
-
-  @override
   Widget build(BuildContext context) {
-    final teamName = team == MatchTeam.kaya ? 'Kaya' : 'Rival';
-    final courtName = zone?.courtTeam == MatchTeam.kaya ? 'Kaya' : 'Rival';
-    final countLabel = count == 1 ? 'point' : 'points';
-    final share = count == null || stats.plottedPointCount == 0
-        ? 0
-        : (count! * 100 / stats.plottedPointCount).round();
-    final text = zone == null
-        ? 'Tap any zone to see its point count'
-        : '$teamName points · $courtName court · Zone ${zone!.number} · $count $countLabel';
-
     return Container(
-      key: const ValueKey('selected-zone-summary'),
-      width: double.infinity,
-      padding: EdgeInsets.symmetric(
-        horizontal: compact ? 12 : 16,
-        vertical: compact ? 8 : 11,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-        color: KayaColors.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: KayaColors.line),
-        boxShadow: [
-          BoxShadow(
-            color: KayaColors.ink.withValues(alpha: 0.035),
-            blurRadius: 12,
-            offset: const Offset(0, 3),
-          ),
-        ],
+        color: color.withValues(alpha: 0.09),
+        borderRadius: BorderRadius.circular(9),
       ),
-      child: Row(
-        children: [
-          Icon(
-            zone == null ? Icons.touch_app_outlined : Icons.circle,
-            size: compact ? 15 : 17,
-            color: zone == null ? KayaColors.blue : KayaColors.ink,
-          ),
-          SizedBox(width: compact ? 8 : 10),
-          Expanded(
-            child: Text(
-              text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: KayaColors.ink,
-                fontSize: compact ? 10 : 13,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: compact ? 9 : 12,
-              vertical: compact ? 5 : 7,
-            ),
-            decoration: BoxDecoration(
-              color: KayaColors.canvas,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Text(
-              zone == null ? 'TAP A ZONE' : '$share% OF PLOTTED POINTS',
-              style: TextStyle(
-                color: KayaColors.muted,
-                fontSize: compact ? 7 : 9,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 0.25,
-              ),
-            ),
-          ),
-        ],
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: color,
+          fontSize: 8,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 0.45,
+        ),
       ),
     );
   }
@@ -694,7 +662,7 @@ class _ScoreSummary extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const _TeamDot(),
+          const _TeamDot(color: KayaColors.blue),
           const SizedBox(width: 5),
           Text(
             '$kayaPoints',
@@ -724,7 +692,7 @@ class _ScoreSummary extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 5),
-          const _TeamDot(rival: true),
+          const _TeamDot(color: KayaColors.orange),
         ],
       ),
     );
@@ -732,17 +700,38 @@ class _ScoreSummary extends StatelessWidget {
 }
 
 class _TeamDot extends StatelessWidget {
-  const _TeamDot({this.rival = false});
+  const _TeamDot({required this.color});
 
-  final bool rival;
+  final Color color;
 
   @override
   Widget build(BuildContext context) => Container(
     width: 7,
     height: 7,
-    decoration: BoxDecoration(
-      color: rival ? KayaColors.orange : KayaColors.blue,
-      shape: BoxShape.circle,
-    ),
+    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
   );
+}
+
+class _SampleDataTag extends StatelessWidget {
+  const _SampleDataTag();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF0E9),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: const Text(
+        'SAMPLE',
+        style: TextStyle(
+          color: KayaColors.orange,
+          fontSize: 8,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 0.65,
+        ),
+      ),
+    );
+  }
 }
