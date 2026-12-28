@@ -21,7 +21,7 @@ void main() {
     () {
       const location = CourtLocation(
         team: MatchTeam.rival,
-        position: Offset(0.82, 0.24),
+        position: CourtCoordinate(0.82, 0.24),
         teamEndAtCapture: CourtEnd.right,
       );
 
@@ -41,7 +41,7 @@ void main() {
     () {
       const location = CourtLocation(
         team: MatchTeam.rival,
-        position: Offset(0.82, 0.24),
+        position: CourtCoordinate(0.82, 0.24),
         teamEndAtCapture: CourtEnd.right,
       );
       final events = [

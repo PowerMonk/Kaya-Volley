@@ -1,6 +1,6 @@
 # Kaya Volley
 
-A landscape-first Flutter Material 3 UI prototype for live volleyball match
+A landscape-first Flutter Material 3 prototype for live volleyball match
 tracking.
 
 ## Run
@@ -10,12 +10,19 @@ flutter pub get
 flutter run
 ```
 
-The current build is a UI-only prototype with mock match data. It includes a
-live score, a wood-finish court, animated rotation, a pending volleyball marker,
-player selection, a compact phone event rail with a full-court toggle, undo, and
-a separate categorized match observations screen. A court tap only places a
-marker; event selection determines whether and for whom the score changes.
-Match changes are in memory and reset when the app restarts.
+The current build starts with a seeded demonstration match. It includes a live
+score, a wood-finish court, animated rotation, a pending volleyball marker,
+player selection, a compact phone event rail with a full-court toggle, undo,
+categorized observations, a point/event log, and a point heatmap. Match state,
+the event audit log, and the undo history are saved locally in SQLite and
+restored when the app restarts. No account or network connection is required.
+
+## Match logic and storage
+
+`domain/` contains Flutter-independent match data and scoring rules;
+`application/MatchEngine` applies rallies, set changes, and undo; `data/` owns
+the SQLite repository. The audit timeline is the source for active event
+history, and undo actions append audit entries instead of erasing prior rows.
 
 ## Orientation
 

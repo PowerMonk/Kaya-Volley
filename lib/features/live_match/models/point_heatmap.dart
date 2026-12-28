@@ -24,7 +24,11 @@ class PointHeatmapZone {
   static const _frontRowSplit = 0.58;
 
   factory PointHeatmapZone.fromLocation(CourtLocation location) {
-    return _fromTeamPosition(location.team, location.position);
+    return _fromTeamPosition(
+      location.team,
+      location.position.x,
+      location.position.y,
+    );
   }
 
   /// Converts a point on the fixed Kaya-left/Rival-right map to its zone.
@@ -32,14 +36,18 @@ class PointHeatmapZone {
     final x = point.dx.clamp(0.0, 1.0).toDouble();
     final y = point.dy.clamp(0.0, 1.0).toDouble();
     if (x < 0.5) {
-      return _fromTeamPosition(MatchTeam.kaya, Offset(x * 2, y));
+      return _fromTeamPosition(MatchTeam.kaya, x * 2, y);
     }
-    return _fromTeamPosition(MatchTeam.rival, Offset((1 - x) * 2, 1 - y));
+    return _fromTeamPosition(MatchTeam.rival, (1 - x) * 2, 1 - y);
   }
 
-  static PointHeatmapZone _fromTeamPosition(MatchTeam team, Offset position) {
-    final u = position.dx.clamp(0.0, 1.0).toDouble();
-    final v = position.dy.clamp(0.0, 1.0).toDouble();
+  static PointHeatmapZone _fromTeamPosition(
+    MatchTeam team,
+    double x,
+    double y,
+  ) {
+    final u = x.clamp(0.0, 1.0).toDouble();
+    final v = y.clamp(0.0, 1.0).toDouble();
     final frontRow = u >= _frontRowSplit;
     final column = (v * 3).floor().clamp(0, 2);
     final number = frontRow ? const [4, 3, 2][column] : const [5, 6, 1][column];

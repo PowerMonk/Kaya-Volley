@@ -3,8 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../app/kaya_theme.dart';
-
-enum ObservationGroup { team, players, rotations }
+import 'domain/live_match.dart';
+import 'widgets/match_log_panel.dart';
+import 'widgets/stats_section_selector.dart';
 
 class MatchStatsScreen extends StatefulWidget {
   const MatchStatsScreen({
@@ -13,6 +14,8 @@ class MatchStatsScreen extends StatefulWidget {
     required this.kayaSets,
     required this.rivalSets,
     required this.setNumber,
+    required this.logEntries,
+    required this.undoneEventIds,
     super.key,
   });
 
@@ -21,13 +24,15 @@ class MatchStatsScreen extends StatefulWidget {
   final int kayaSets;
   final int rivalSets;
   final int setNumber;
+  final List<MatchLogEntry> logEntries;
+  final Set<int> undoneEventIds;
 
   @override
   State<MatchStatsScreen> createState() => _MatchStatsScreenState();
 }
 
 class _MatchStatsScreenState extends State<MatchStatsScreen> {
-  ObservationGroup _selectedGroup = ObservationGroup.team;
+  StatsSection _selectedSection = StatsSection.team;
 
   @override
   Widget build(BuildContext context) {
@@ -57,7 +62,9 @@ class _MatchStatsScreenState extends State<MatchStatsScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'MATCH OBSERVATIONS',
+                            _selectedSection == StatsSection.log
+                                ? 'MATCH LOG'
+                                : 'MATCH OBSERVATIONS',
                             style: TextStyle(
                               color: KayaColors.ink,
                               fontSize: compact ? 12 : 15,
@@ -66,7 +73,9 @@ class _MatchStatsScreenState extends State<MatchStatsScreen> {
                             ),
                           ),
                           Text(
-                            'Set ${widget.setNumber} · evidence for the next timeout',
+                            _selectedSection == StatsSection.log
+                                ? 'Rallies and corrections · complete timeline'
+                                : 'Set ${widget.setNumber} · evidence for the next timeout',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -99,45 +108,11 @@ class _MatchStatsScreenState extends State<MatchStatsScreen> {
               child: Row(
                 children: [
                   Expanded(
-                    child: SegmentedButton<ObservationGroup>(
-                      showSelectedIcon: false,
-                      style: ButtonStyle(
-                        visualDensity: VisualDensity.compact,
-                        textStyle: WidgetStateProperty.all(
-                          TextStyle(
-                            fontSize: compact ? 9 : 10,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.55,
-                          ),
-                        ),
-                        padding: WidgetStateProperty.all(
-                          EdgeInsets.symmetric(
-                            horizontal: compact ? 8 : 18,
-                            vertical: compact ? 8 : 10,
-                          ),
-                        ),
-                      ),
-                      segments: const [
-                        ButtonSegment(
-                          value: ObservationGroup.team,
-                          icon: Icon(Icons.groups_2_outlined, size: 16),
-                          label: Text('TEAM'),
-                        ),
-                        ButtonSegment(
-                          value: ObservationGroup.players,
-                          icon: Icon(Icons.person_outline_rounded, size: 16),
-                          label: Text('PLAYERS'),
-                        ),
-                        ButtonSegment(
-                          value: ObservationGroup.rotations,
-                          icon: Icon(Icons.sync_alt_rounded, size: 16),
-                          label: Text('ROTATIONS'),
-                        ),
-                      ],
-                      selected: {_selectedGroup},
-                      onSelectionChanged: (selection) {
-                        setState(() => _selectedGroup = selection.first);
-                      },
+                    child: StatsSectionSelector(
+                      selected: _selectedSection,
+                      compact: compact,
+                      onSelected: (section) =>
+                          setState(() => _selectedSection = section),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -153,39 +128,73 @@ class _MatchStatsScreenState extends State<MatchStatsScreen> {
                   compact ? 14 : 22,
                   compact ? 12 : 20,
                 ),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final observations = _observationsFor(_selectedGroup);
-                    final cardWidth = (constraints.maxWidth * 0.31)
-                        .clamp(compact ? 230.0 : 270.0, 360.0)
-                        .toDouble();
-                    final cardHeight = tablet
-                        ? math.min(
-                            constraints.maxHeight,
-                            MediaQuery.sizeOf(context).height * 0.5,
-                          )
-                        : constraints.maxHeight;
-                    return Center(
-                      child: SizedBox(
-                        height: cardHeight,
-                        child: ListView.separated(
-                          key: ValueKey('observations-${_selectedGroup.name}'),
-                          scrollDirection: Axis.horizontal,
-                          itemCount: observations.length,
-                          separatorBuilder: (context, index) =>
-                              const SizedBox(width: 12),
-                          itemBuilder: (context, index) => SizedBox(
-                            width: cardWidth,
-                            height: cardHeight,
-                            child: _ObservationCard(
-                              observation: observations[index],
-                              compact: !tablet,
-                            ),
+                child: AnimatedSwitcher(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 220),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(0.025, 0),
+                        end: Offset.zero,
+                      ).animate(animation),
+                      child: child,
+                    ),
+                  ),
+                  child: _selectedSection == StatsSection.log
+                      ? Padding(
+                          key: const ValueKey('stats-log-view'),
+                          padding: const EdgeInsets.only(top: 2),
+                          child: MatchLogPanel(
+                            entries: widget.logEntries,
+                            undoneEventIds: widget.undoneEventIds,
+                            compact: compact,
                           ),
+                        )
+                      : LayoutBuilder(
+                          key: ValueKey(
+                            'stats-observations-${_selectedSection.name}',
+                          ),
+                          builder: (context, constraints) {
+                            final observations = _observationsFor(
+                              _selectedSection,
+                            );
+                            final cardWidth = (constraints.maxWidth * 0.31)
+                                .clamp(compact ? 230.0 : 270.0, 360.0)
+                                .toDouble();
+                            final cardHeight = tablet
+                                ? math.min(
+                                    constraints.maxHeight,
+                                    MediaQuery.sizeOf(context).height * 0.5,
+                                  )
+                                : constraints.maxHeight;
+                            return Center(
+                              child: SizedBox(
+                                height: cardHeight,
+                                child: ListView.separated(
+                                  key: ValueKey(
+                                    'observations-${_selectedSection.name}',
+                                  ),
+                                  scrollDirection: Axis.horizontal,
+                                  itemCount: observations.length,
+                                  separatorBuilder: (context, index) =>
+                                      const SizedBox(width: 12),
+                                  itemBuilder: (context, index) => SizedBox(
+                                    width: cardWidth,
+                                    height: cardHeight,
+                                    child: _ObservationCard(
+                                      observation: observations[index],
+                                      compact: !tablet,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
                         ),
-                      ),
-                    );
-                  },
                 ),
               ),
             ),
@@ -195,9 +204,9 @@ class _MatchStatsScreenState extends State<MatchStatsScreen> {
     );
   }
 
-  List<_Observation> _observationsFor(ObservationGroup group) {
+  List<_Observation> _observationsFor(StatsSection group) {
     return switch (group) {
-      ObservationGroup.team => const [
+      StatsSection.team => const [
         _Observation(
           category: 'SIDE-OUT',
           title: 'Reception is turning into points',
@@ -235,7 +244,7 @@ class _MatchStatsScreenState extends State<MatchStatsScreen> {
           accent: KayaColors.olive,
         ),
       ],
-      ObservationGroup.players => const [
+      StatsSection.players => const [
         _Observation(
           category: 'SERVE',
           title: 'Valeria · #4',
@@ -270,7 +279,7 @@ class _MatchStatsScreenState extends State<MatchStatsScreen> {
           accent: KayaColors.olive,
         ),
       ],
-      ObservationGroup.rotations => const [
+      StatsSection.rotations => const [
         _Observation(
           category: 'STRONG ROTATION',
           title: 'Rotation 1 is scoring',
@@ -306,6 +315,7 @@ class _MatchStatsScreenState extends State<MatchStatsScreen> {
           accent: KayaColors.olive,
         ),
       ],
+      StatsSection.log => const [],
     };
   }
 }
