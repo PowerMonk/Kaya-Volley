@@ -1,0 +1,111 @@
+flowchart LR
+  %% Solid arrows show application/write flow; dotted arrows label FKs or read/copy projections.
+  subgraph APP["Flutter application · offline-first"]
+    UI["Presentation<br/>Live match · history · stats · heatmap"]
+    SERVICE["Match application service<br/>load / record / undo / start set"]
+    ENGINE["MatchEngine<br/>pure volleyball rules and state transitions"]
+    PORT["Repository ports<br/>Match · roster · queries"]
+
+    UI --> SERVICE
+    SERVICE --> ENGINE
+    SERVICE --> PORT
+    ENGINE -. "returns domain result + state" .-> SERVICE
+  end
+
+  subgraph LOCAL["Local persistence · Drift over kaya_match.db"]
+    DRIFT["Drift DAOs / repository adapters<br/>foreign keys enabled"]
+    TX["One SQLite transaction per match-changing command<br/>structured writes + recovery checkpoint"]
+
+    subgraph DIRECTORY["Canonical directory · editable current data"]
+      TEAMS["teams<br/>team_id INTEGER PK · current_name TEXT<br/>created_at / archived_at INTEGER UTC"]
+      PLAYERS["players<br/>player_id INTEGER PK · current_name TEXT<br/>created_at / archived_at INTEGER UTC"]
+      TEAM_PLAYERS["team_players<br/>team_id INTEGER PK/FK · player_id INTEGER PK/FK<br/>jersey_number INTEGER · role TEXT · is_active INTEGER<br/>PK (team_id, player_id)"]
+    end
+
+    subgraph MATCH_SETUP["Match identity and frozen participants"]
+      MATCHES["matches<br/>match_id INTEGER PK · status TEXT<br/>started_at / ended_at INTEGER UTC<br/>rule columns INTEGER · history_completeness TEXT"]
+      MATCH_TEAMS["match_teams<br/>match_team_id INTEGER PK · match_id INTEGER FK<br/>team_id INTEGER nullable FK · side TEXT · name_snapshot TEXT<br/>UNIQUE (match_id, side)"]
+      MATCH_PLAYERS["match_players<br/>match_player_id INTEGER PK · match_team_id INTEGER FK<br/>player_id INTEGER nullable FK · name / role TEXT<br/>jersey_number INTEGER snapshot"]
+      MATCH_SETS["match_sets<br/>set_id INTEGER PK · match_id INTEGER FK · set_number INTEGER<br/>status TEXT · first_server / winner INTEGER FKs<br/>tracking_start_score INTEGER pair · final_score INTEGER pair<br/>history_complete_from_start INTEGER · UNIQUE (match_id, set_number)"]
+    end
+
+    subgraph HISTORY["Normalized match history"]
+      RALLIES["rallies<br/>rally_id INTEGER PK · set_id INTEGER FK · sequence INTEGER<br/>status TEXT · started_at / completed_at INTEGER UTC<br/>serving_team / server INTEGER FKs<br/>UNIQUE (set_id, sequence)"]
+      ROTATIONS["rally_rotations<br/>rally_id INTEGER PK/FK · match_team_id INTEGER PK/FK<br/>rotation_number INTEGER · PK (rally_id, match_team_id)"]
+      LINEUP["rally_lineup_players<br/>rally_id INTEGER FK · match_team_id INTEGER FK<br/>position INTEGER · match_player_id INTEGER nullable FK<br/>PK (rally_id, match_team_id, position)"]
+      LOG["match_log_entries<br/>log_entry_id INTEGER PK · match_id INTEGER FK<br/>sequence INTEGER · kind TEXT EVENT / UNDO / ACTION<br/>target_log_entry_id INTEGER self-FK · occurred_at INTEGER UTC<br/>UNIQUE (match_id, sequence)"]
+      EVENTS["match_events<br/>event_id INTEGER PK · log_entry_id INTEGER UNIQUE/FK<br/>rally_id INTEGER FK · event_type TEXT<br/>actor / fault / point_winner / court_team INTEGER FKs<br/>x/y REAL · court_end TEXT · metadata_json TEXT nullable"]
+    end
+
+    subgraph CHECKPOINT["Operational recovery · one checkpoint per live match"]
+      SNAPSHOT["match_state_snapshots<br/>match_id INTEGER PK/FK · format_version INTEGER<br/>state_json / undo_stack_json TEXT<br/>last_log_sequence INTEGER · updated_at INTEGER UTC<br/>No historical event list in JSON"]
+    end
+
+    MIGRATION["v1 import<br/>active_match.payload → match + snapshots + sets + rallies + log/events<br/>retain the old row until validated; mark its history partial"]
+
+    PORT -->|load / atomic save| DRIFT
+    DRIFT --> TX
+    MIGRATION --> TX
+    TX --> MATCHES
+    TX --> MATCH_TEAMS
+    TX --> MATCH_PLAYERS
+    TX --> MATCH_SETS
+    TX --> RALLIES
+    TX --> ROTATIONS
+    TX --> LINEUP
+    TX --> LOG
+    TX --> EVENTS
+    TX --> SNAPSHOT
+
+    TEAMS -. "FK team_id · 1:N" .-> TEAM_PLAYERS
+    PLAYERS -. "FK player_id · 1:N" .-> TEAM_PLAYERS
+    MATCHES -. "FK match_id · 1:N" .-> MATCH_TEAMS
+    TEAMS -. "optional canonical link; copy name" .-> MATCH_TEAMS
+    MATCH_TEAMS -. "FK match_team_id · 1:N" .-> MATCH_PLAYERS
+    PLAYERS -. "optional canonical link; copy player fields" .-> MATCH_PLAYERS
+    TEAM_PLAYERS -. "copy current roster at match creation" .-> MATCH_PLAYERS
+    MATCHES -. "FK match_id · 1:N" .-> MATCH_SETS
+    MATCH_SETS -. "FK set_id · 1:N" .-> RALLIES
+    RALLIES -. "FK rally_id · 1:N" .-> ROTATIONS
+    MATCH_TEAMS -. "FK match_team_id" .-> ROTATIONS
+    RALLIES -. "FK rally_id · 1:N" .-> LINEUP
+    MATCH_TEAMS -. "FK match_team_id" .-> LINEUP
+    MATCH_PLAYERS -. "FK match_player_id" .-> LINEUP
+    MATCHES -. "FK match_id · ordered timeline" .-> LOG
+    LOG -. "FK log_entry_id · event detail 0..1" .-> EVENTS
+    LOG -. "FK target_log_entry_id · undo target" .-> LOG
+    RALLIES -. "FK rally_id · 1:N" .-> EVENTS
+    MATCH_PLAYERS -. "optional actor / server FK" .-> EVENTS
+    MATCH_TEAMS -. "winner / fault / court-side FKs" .-> EVENTS
+    MATCHES -. "PK/FK match_id · 0..1 checkpoint" .-> SNAPSHOT
+    INDEXES["Query indexes<br/>matches(status, started_at)<br/>log(match_id, sequence)<br/>rallies(set_id, sequence)<br/>events(actor, type, point winner, court team)"]
+    INDEXES -. "indexes" .-> MATCHES
+    INDEXES -. "indexes" .-> LOG
+    INDEXES -. "indexes" .-> RALLIES
+    INDEXES -. "indexes" .-> EVENTS
+  end
+
+  subgraph READS["Read models · derived, not stored initially"]
+    STATS["Stats queries<br/>team · player · set · rotation"]
+    HEATMAP["Heatmap queries<br/>point-winning events + court coordinates"]
+    EXPORT["Future export<br/>JSON · CSV · PDF"]
+  end
+
+  DRIFT -. "query rows" .-> STATS
+  DRIFT -. "query rows" .-> HEATMAP
+  DRIFT -. "query rows" .-> EXPORT
+  STATS --> UI
+  HEATMAP --> UI
+  EXPORT --> UI
+
+  classDef app fill:#e9f1ff,stroke:#4269a5,color:#172b4d;
+  classDef current fill:#f3f5f7,stroke:#718096,color:#202a35;
+  classDef history fill:#e8f4ed,stroke:#45815a,color:#1d3826;
+  classDef checkpoint fill:#fff3dc,stroke:#ad7a20,color:#4b3510;
+  classDef derived fill:#f4eafa,stroke:#79509b,color:#352044;
+  class UI,SERVICE,ENGINE,PORT,DRIFT,TX app;
+  class TEAMS,PLAYERS,TEAM_PLAYERS,MATCHES,MATCH_TEAMS,MATCH_PLAYERS,MATCH_SETS current;
+  class RALLIES,ROTATIONS,LINEUP,LOG,EVENTS history;
+  class SNAPSHOT,MIGRATION checkpoint;
+  class INDEXES checkpoint;
+  class STATS,HEATMAP,EXPORT derived;
