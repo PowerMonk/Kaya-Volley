@@ -40,16 +40,25 @@ class CourtPanel extends StatefulWidget {
 class _CourtPanelState extends State<CourtPanel> {
   void _placeMarker(Offset screenPosition, Size boardSize) {
     widget.onCourtTap(
-      CourtLocation.fromScreenPoint(
-        screenPosition: screenPosition,
-        boardSize: boardSize,
+      CourtLocation.fromNormalizedScreenPoint(
+        screenPosition: CourtCoordinate(
+          screenPosition.dx / boardSize.width,
+          screenPosition.dy / boardSize.height,
+        ),
         kayaEnd: widget.kayaEnd,
       ),
     );
   }
 
-  Offset _screenPosition(CourtLocation location, Size boardSize) =>
-      location.toScreenPoint(boardSize: boardSize, kayaEnd: widget.kayaEnd);
+  Offset _screenPosition(CourtLocation location, Size boardSize) {
+    final normalized = location.toNormalizedScreenPoint(
+      kayaEnd: widget.kayaEnd,
+    );
+    return Offset(
+      normalized.x * boardSize.width,
+      normalized.y * boardSize.height,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {

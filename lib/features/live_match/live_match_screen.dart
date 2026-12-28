@@ -1,8 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/kaya_theme.dart';
-import 'models/live_match.dart';
+import 'application/match_engine.dart';
+import 'data/match_repository.dart';
+import 'data/sqflite_match_repository.dart';
+import 'domain/live_match.dart';
+import 'domain/match_state.dart';
 import 'models/match_settings.dart';
 import 'match_heatmap_screen.dart';
 import 'match_stats_screen.dart';
@@ -12,279 +18,124 @@ import 'widgets/quick_event_panel.dart';
 import 'widgets/set_outcome_panel.dart';
 
 class LiveMatchScreen extends StatefulWidget {
-  const LiveMatchScreen({super.key});
+  const LiveMatchScreen({this.repository, super.key});
+
+  final MatchRepository? repository;
 
   @override
   State<LiveMatchScreen> createState() => _LiveMatchScreenState();
 }
 
 class _LiveMatchScreenState extends State<LiveMatchScreen> {
-  int _kayaPoints = 12;
-  int _rivalPoints = 10;
-  int _kayaSets = 1;
-  int _rivalSets = 0;
-  int _setNumber = 2;
-  int _rotation = 1;
-  int _rotationTurns = 0;
-  int _rivalRotation = 1;
-  int _rallyCounter = 22;
-  int? _activeRallyNumber;
-  CourtEnd _kayaEnd = CourtEnd.left;
-  MatchSettings _settings = const MatchSettings();
-  MatchTeam _firstServeTeamInSet = MatchTeam.kaya;
-  bool _decidingSetEndsChanged = false;
-  MatchTeam? _completedSetWinner;
-  MatchTeam? _matchWinner;
-  List<CompletedSetResult> _completedSets = [];
+  late final MatchEngine _engine;
+  late final MatchRepository _repository;
+  Future<void> _pendingSave = Future<void>.value();
+  bool _isReady = false;
+  String? _persistenceError;
   bool _fullCourtMode = false;
-  PendingCourtMarker? _pendingMarker;
-  int _markerSequence = 0;
-  int? _selectedPlayerNumber;
-  bool _kayaServing = true;
-  List<CourtPlayer> _playersAtPositions = List.of(mockStartingLineup);
-  List<MatchEvent> _events = [
-    MatchEvent(
-      type: MatchEventType.kill,
-      rallyNumber: 22,
-      setNumber: 2,
-      kayaRotationAtStart: 1,
-      rivalRotationAtStart: 1,
-      servingTeamAtStart: MatchTeam.kaya,
-      serverNumberAtStart: 1,
-      actorTeam: MatchTeam.kaya,
-      pointWinner: MatchTeam.kaya,
-      recordedAt: DateTime(2026, 5, 14, 18, 31),
-      playerNumber: 4,
-      courtLocation: const CourtLocation(
-        team: MatchTeam.rival,
-        position: Offset(0.82, 0.24),
-        teamEndAtCapture: CourtEnd.right,
-      ),
-    ),
-    MatchEvent(
-      type: MatchEventType.pass,
-      rallyNumber: 21,
-      setNumber: 2,
-      kayaRotationAtStart: 1,
-      rivalRotationAtStart: 1,
-      servingTeamAtStart: MatchTeam.rival,
-      serverNumberAtStart: null,
-      actorTeam: MatchTeam.kaya,
-      pointWinner: null,
-      recordedAt: DateTime(2026, 5, 14, 18, 30),
-      playerNumber: 9,
-    ),
-    MatchEvent(
-      type: MatchEventType.ace,
-      rallyNumber: 20,
-      setNumber: 2,
-      kayaRotationAtStart: 1,
-      rivalRotationAtStart: 1,
-      servingTeamAtStart: MatchTeam.kaya,
-      serverNumberAtStart: 1,
-      actorTeam: MatchTeam.kaya,
-      pointWinner: MatchTeam.kaya,
-      recordedAt: DateTime(2026, 5, 14, 18, 29),
-      playerNumber: 4,
-      courtLocation: const CourtLocation(
-        team: MatchTeam.rival,
-        position: Offset(0.35, 0.72),
-        teamEndAtCapture: CourtEnd.right,
-      ),
-    ),
-  ];
-  final List<_MatchSnapshot> _undoStack = [];
+  MatchState get _state => _engine.state;
+  int get _kayaPoints => _state.kayaPoints;
+  int get _rivalPoints => _state.rivalPoints;
+  int get _kayaSets => _state.kayaSets;
+  int get _rivalSets => _state.rivalSets;
+  int get _setNumber => _state.setNumber;
+  int get _rotation => _state.rotation;
+  int get _rotationTurns => _state.rotationTurns;
+  CourtEnd get _kayaEnd => _state.kayaEnd;
+  MatchSettings get _settings => _state.settings;
+  MatchTeam get _firstServeTeamInSet => _state.firstServeTeamInSet;
+  MatchTeam? get _completedSetWinner => _state.completedSetWinner;
+  MatchTeam? get _matchWinner => _state.matchWinner;
+  PendingCourtMarker? get _pendingMarker => _state.pendingMarker;
+  int? get _selectedPlayerNumber => _state.selectedPlayerNumber;
+  bool get _kayaServing => _state.kayaServing;
+  List<CourtPlayer> get _playersAtPositions => _state.playersAtPositions;
+  List<MatchEvent> get _events => _state.events;
+  MatchEvent? get _lastEvent => _state.lastEvent;
+  bool get _canUndo => _engine.canUndo;
 
-  MatchEvent? get _lastEvent => _events.isEmpty ? null : _events.first;
+  @override
+  void initState() {
+    super.initState();
+    _engine = MatchEngine();
+    _repository = widget.repository ?? SqfliteMatchRepository();
+    unawaited(_restoreMatch());
+  }
 
-  void _saveSnapshot() {
-    _undoStack.add(
-      _MatchSnapshot(
-        kayaPoints: _kayaPoints,
-        rivalPoints: _rivalPoints,
-        kayaSets: _kayaSets,
-        rivalSets: _rivalSets,
-        setNumber: _setNumber,
-        rotation: _rotation,
-        rotationTurns: _rotationTurns,
-        rivalRotation: _rivalRotation,
-        rallyCounter: _rallyCounter,
-        activeRallyNumber: _activeRallyNumber,
-        kayaEnd: _kayaEnd,
-        settings: _settings,
-        firstServeTeamInSet: _firstServeTeamInSet,
-        decidingSetEndsChanged: _decidingSetEndsChanged,
-        completedSetWinner: _completedSetWinner,
-        matchWinner: _matchWinner,
-        completedSets: List.of(_completedSets),
-        pendingMarker: _pendingMarker,
-        selectedPlayerNumber: _selectedPlayerNumber,
-        kayaServing: _kayaServing,
-        playersAtPositions: List.of(_playersAtPositions),
-        events: List.of(_events),
-      ),
-    );
+  Future<void> _restoreMatch() async {
+    try {
+      final saved = await _repository.load();
+      if (saved != null) {
+        _engine.restore(saved);
+      } else {
+        await _repository.save(_engine.snapshot());
+      }
+    } catch (error) {
+      _persistenceError = error.toString();
+    } finally {
+      if (mounted) {
+        setState(() => _isReady = true);
+        if (_persistenceError != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Kaya could not load the saved match. Current changes may not be saved.',
+                ),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          });
+        }
+      }
+    }
+  }
+
+  void _persistMatch() {
+    final snapshot = _engine.snapshot();
+    _pendingSave = _pendingSave
+        .then((_) => _repository.save(snapshot))
+        .catchError((Object error, StackTrace stackTrace) {
+          if (!mounted) return;
+          setState(() => _persistenceError = error.toString());
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Match save failed. Keep Kaya open and try again.'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        });
   }
 
   void _placeCourtMarker(CourtLocation location) {
     HapticFeedback.selectionClick();
-    setState(
-      () => _pendingMarker = PendingCourtMarker(
-        id: ++_markerSequence,
-        location: location,
-      ),
-    );
+    setState(() => _engine.placeCourtMarker(location));
+    _persistMatch();
   }
 
   void _selectPlayer(int number) {
     HapticFeedback.selectionClick();
-    setState(() {
-      _selectedPlayerNumber = _selectedPlayerNumber == number ? null : number;
-    });
+    setState(() => _engine.togglePlayerSelection(number));
+    _persistMatch();
   }
 
   void _recordEvent(MatchEventType type) {
-    if (_completedSetWinner != null || _matchWinner != null) return;
-    final hasPlayer = _selectedPlayerNumber != null;
-    final isExplicitPoint = type.isExplicitPoint;
-    if (_pendingMarker == null && !hasPlayer && !isExplicitPoint) return;
     HapticFeedback.selectionClick();
-    setState(() {
-      _saveSnapshot();
-      final servingTeamAtStart = _kayaServing
-          ? MatchTeam.kaya
-          : MatchTeam.rival;
-      final rallyNumber = _activeRallyNumber ?? ++_rallyCounter;
-      final pointWinner = type.scoreFromCourtHalf && _pendingMarker != null
-          ? (_pendingMarker!.location.team == MatchTeam.kaya
-                ? MatchTeam.rival
-                : MatchTeam.kaya)
-          : type.defaultPointWinner;
-      final actorTeam = _selectedPlayerNumber != null
-          ? MatchTeam.kaya
-          : type.defaultActorTeam;
-
-      _events = [
-        MatchEvent(
-          type: type,
-          rallyNumber: rallyNumber,
-          setNumber: _setNumber,
-          kayaRotationAtStart: _rotation,
-          rivalRotationAtStart: _rivalRotation,
-          servingTeamAtStart: servingTeamAtStart,
-          serverNumberAtStart: servingTeamAtStart == MatchTeam.kaya
-              ? _playersAtPositions.first.number
-              : null,
-          actorTeam: actorTeam,
-          faultingTeam: type.defaultFaultingTeam,
-          pointWinner: pointWinner,
-          recordedAt: DateTime.now(),
-          playerNumber: _selectedPlayerNumber,
-          courtLocation: _pendingMarker?.location,
-        ),
-        ..._events,
-      ];
-
-      if (pointWinner == MatchTeam.kaya) {
-        _kayaPoints++;
-        if (servingTeamAtStart != MatchTeam.kaya) {
-          _rotateKayaLineup();
-        }
-        _kayaServing = true;
-        _activeRallyNumber = null;
-      } else if (pointWinner == MatchTeam.rival) {
-        _rivalPoints++;
-        if (servingTeamAtStart != MatchTeam.rival) {
-          _rivalRotation = _rivalRotation % 6 + 1;
-        }
-        _kayaServing = false;
-        _activeRallyNumber = null;
-      } else {
-        _activeRallyNumber = rallyNumber;
-      }
-      if (pointWinner != null) {
-        _applyDecidingSetEndChange();
-        _evaluateSetCompletion();
-      }
-      _pendingMarker = null;
-      _selectedPlayerNumber = null;
-    });
-  }
-
-  void _rotateKayaLineup() {
-    _playersAtPositions = [
-      ..._playersAtPositions.skip(1),
-      _playersAtPositions.first,
-    ];
-    _rotation = _rotation % 6 + 1;
-    _rotationTurns++;
+    var changed = false;
+    setState(() => changed = _engine.recordEvent(type));
+    if (changed) _persistMatch();
   }
 
   void _swapCourtEnds() {
-    setState(() {
-      _saveSnapshot();
-      _kayaEnd = _kayaEnd.opposite;
-    });
-  }
-
-  void _applyDecidingSetEndChange() {
-    if (_setNumber != 5 || _decidingSetEndsChanged) return;
-    if (_kayaPoints >= 8 || _rivalPoints >= 8) {
-      _kayaEnd = _kayaEnd.opposite;
-      _decidingSetEndsChanged = true;
-    }
-  }
-
-  void _evaluateSetCompletion() {
-    if (_completedSetWinner != null || _matchWinner != null) return;
-    final winner = _settings.winnerForSet(
-      setNumber: _setNumber,
-      kayaPoints: _kayaPoints,
-      rivalPoints: _rivalPoints,
-    );
-    if (winner == null) return;
-
-    _completedSetWinner = winner;
-    _completedSets = [
-      ..._completedSets,
-      CompletedSetResult(
-        setNumber: _setNumber,
-        kayaPoints: _kayaPoints,
-        rivalPoints: _rivalPoints,
-        winner: winner,
-        firstServingTeam: _firstServeTeamInSet,
-        kayaEnd: _kayaEnd,
-      ),
-    ];
-    if (winner == MatchTeam.kaya) {
-      _kayaSets++;
-      if (_kayaSets >= 3) _matchWinner = MatchTeam.kaya;
-    } else {
-      _rivalSets++;
-      if (_rivalSets >= 3) _matchWinner = MatchTeam.rival;
-    }
+    setState(_engine.swapCourtEnds);
+    _persistMatch();
   }
 
   void _startNextSet(MatchTeam firstServer, CourtEnd kayaEnd) {
-    if (_completedSetWinner == null || _matchWinner != null) return;
-    setState(() {
-      _saveSnapshot();
-      _setNumber++;
-      _kayaPoints = 0;
-      _rivalPoints = 0;
-      _rotation = 1;
-      _rotationTurns = 0;
-      _rivalRotation = 1;
-      _playersAtPositions = List.of(mockStartingLineup);
-      _kayaServing = firstServer == MatchTeam.kaya;
-      _firstServeTeamInSet = firstServer;
-      _kayaEnd = kayaEnd;
-      _decidingSetEndsChanged = false;
-      _completedSetWinner = null;
-      _activeRallyNumber = null;
-      _pendingMarker = null;
-      _selectedPlayerNumber = null;
-    });
+    var changed = false;
+    setState(() => changed = _engine.startNextSet(firstServer, kayaEnd));
+    if (changed) _persistMatch();
   }
 
   Future<void> _openSettings() async {
@@ -294,52 +145,15 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
       ),
     );
     if (!mounted || updatedSettings == null) return;
-    setState(() {
-      _saveSnapshot();
-      _settings = updatedSettings;
-      _applyDecidingSetEndChange();
-      _evaluateSetCompletion();
-    });
+    setState(() => _engine.updateSettings(updatedSettings));
+    _persistMatch();
   }
 
   void _undo() {
-    if (_pendingMarker != null) {
-      HapticFeedback.lightImpact();
-      setState(() => _pendingMarker = null);
-      return;
-    }
-    if (_selectedPlayerNumber != null) {
-      HapticFeedback.lightImpact();
-      setState(() => _selectedPlayerNumber = null);
-      return;
-    }
-    if (_undoStack.isEmpty) return;
+    if (!_engine.canUndo) return;
     HapticFeedback.lightImpact();
-    setState(() {
-      final previous = _undoStack.removeLast();
-      _kayaPoints = previous.kayaPoints;
-      _rivalPoints = previous.rivalPoints;
-      _kayaSets = previous.kayaSets;
-      _rivalSets = previous.rivalSets;
-      _setNumber = previous.setNumber;
-      _rotation = previous.rotation;
-      _rotationTurns = previous.rotationTurns;
-      _rivalRotation = previous.rivalRotation;
-      _rallyCounter = previous.rallyCounter;
-      _activeRallyNumber = previous.activeRallyNumber;
-      _kayaEnd = previous.kayaEnd;
-      _settings = previous.settings;
-      _firstServeTeamInSet = previous.firstServeTeamInSet;
-      _decidingSetEndsChanged = previous.decidingSetEndsChanged;
-      _completedSetWinner = previous.completedSetWinner;
-      _matchWinner = previous.matchWinner;
-      _completedSets = List.of(previous.completedSets);
-      _pendingMarker = previous.pendingMarker;
-      _selectedPlayerNumber = previous.selectedPlayerNumber;
-      _kayaServing = previous.kayaServing;
-      _playersAtPositions = List.of(previous.playersAtPositions);
-      _events = List.of(previous.events);
-    });
+    setState(_engine.undo);
+    _persistMatch();
   }
 
   Future<void> _openStats() async {
@@ -351,6 +165,8 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
           kayaSets: _kayaSets,
           rivalSets: _rivalSets,
           setNumber: _setNumber,
+          logEntries: List.unmodifiable(_state.logEntries),
+          undoneEventIds: _state.undoneEventIds,
         ),
       ),
     );
@@ -373,6 +189,9 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_isReady) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
     return Scaffold(
       body: SafeArea(
         child: LayoutBuilder(
@@ -390,10 +209,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                   kayaSets: _kayaSets,
                   rivalSets: _rivalSets,
                   setNumber: _setNumber,
-                  canUndo:
-                      _undoStack.isNotEmpty ||
-                      _pendingMarker != null ||
-                      _selectedPlayerNumber != null,
+                  canUndo: _canUndo,
                   onUndo: _undo,
                   onStats: _openStats,
                   onHeatmap: _openHeatmap,
@@ -1142,54 +958,4 @@ class _SettingsButton extends StatelessWidget {
       ),
     );
   }
-}
-
-class _MatchSnapshot {
-  const _MatchSnapshot({
-    required this.kayaPoints,
-    required this.rivalPoints,
-    required this.kayaSets,
-    required this.rivalSets,
-    required this.setNumber,
-    required this.rotation,
-    required this.rotationTurns,
-    required this.rivalRotation,
-    required this.rallyCounter,
-    required this.activeRallyNumber,
-    required this.kayaEnd,
-    required this.settings,
-    required this.firstServeTeamInSet,
-    required this.decidingSetEndsChanged,
-    required this.completedSetWinner,
-    required this.matchWinner,
-    required this.completedSets,
-    required this.pendingMarker,
-    required this.selectedPlayerNumber,
-    required this.kayaServing,
-    required this.playersAtPositions,
-    required this.events,
-  });
-
-  final int kayaPoints;
-  final int rivalPoints;
-  final int kayaSets;
-  final int rivalSets;
-  final int setNumber;
-  final int rotation;
-  final int rotationTurns;
-  final int rivalRotation;
-  final int rallyCounter;
-  final int? activeRallyNumber;
-  final CourtEnd kayaEnd;
-  final MatchSettings settings;
-  final MatchTeam firstServeTeamInSet;
-  final bool decidingSetEndsChanged;
-  final MatchTeam? completedSetWinner;
-  final MatchTeam? matchWinner;
-  final List<CompletedSetResult> completedSets;
-  final PendingCourtMarker? pendingMarker;
-  final int? selectedPlayerNumber;
-  final bool kayaServing;
-  final List<CourtPlayer> playersAtPositions;
-  final List<MatchEvent> events;
 }

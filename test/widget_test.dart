@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kaya_volley/app/kaya_theme.dart';
+import 'package:kaya_volley/features/live_match/data/match_repository.dart';
 import 'package:kaya_volley/features/live_match/live_match_screen.dart';
 import 'package:kaya_volley/features/live_match/models/live_match.dart';
 import 'package:kaya_volley/features/live_match/match_heatmap_screen.dart';
 import 'package:kaya_volley/features/live_match/match_settings_screen.dart';
 import 'package:kaya_volley/features/live_match/match_stats_screen.dart';
 import 'package:kaya_volley/features/live_match/widgets/set_outcome_panel.dart';
+import 'package:kaya_volley/features/live_match/widgets/stats_section_selector.dart';
 
 void main() {
   testWidgets('court tap places a marker without awarding a point', (
@@ -195,29 +197,30 @@ void main() {
   );
 
   test('court coordinates stay team-relative when ends switch', () {
-    const boardSize = Size(1000, 500);
-    final beforeSwitch = CourtLocation.fromScreenPoint(
-      screenPosition: const Offset(250, 125),
-      boardSize: boardSize,
+    final beforeSwitch = CourtLocation.fromNormalizedScreenPoint(
+      screenPosition: const CourtCoordinate(0.25, 0.25),
       kayaEnd: CourtEnd.left,
     );
-    final afterSwitch = CourtLocation.fromScreenPoint(
-      screenPosition: const Offset(750, 375),
-      boardSize: boardSize,
+    final afterSwitch = CourtLocation.fromNormalizedScreenPoint(
+      screenPosition: const CourtCoordinate(0.75, 0.75),
       kayaEnd: CourtEnd.right,
     );
 
     expect(beforeSwitch.team, MatchTeam.kaya);
-    expect(beforeSwitch.position.dx, closeTo(0.5, 0.0001));
-    expect(beforeSwitch.position.dy, closeTo(0.25, 0.0001));
+    expect(beforeSwitch.position.x, closeTo(0.5, 0.0001));
+    expect(beforeSwitch.position.y, closeTo(0.25, 0.0001));
     expect(afterSwitch.team, MatchTeam.kaya);
-    expect(afterSwitch.position.dx, closeTo(beforeSwitch.position.dx, 0.0001));
-    expect(afterSwitch.position.dy, closeTo(beforeSwitch.position.dy, 0.0001));
+    expect(afterSwitch.position.x, closeTo(beforeSwitch.position.x, 0.0001));
+    expect(afterSwitch.position.y, closeTo(beforeSwitch.position.y, 0.0001));
     expect(beforeSwitch.teamEndAtCapture, CourtEnd.left);
     expect(afterSwitch.teamEndAtCapture, CourtEnd.right);
     expect(
-      beforeSwitch.toScreenPoint(boardSize: boardSize, kayaEnd: CourtEnd.right),
-      const Offset(750, 375),
+      beforeSwitch.toNormalizedScreenPoint(kayaEnd: CourtEnd.right).x,
+      closeTo(0.75, 0.0001),
+    );
+    expect(
+      beforeSwitch.toNormalizedScreenPoint(kayaEnd: CourtEnd.right).y,
+      closeTo(0.75, 0.0001),
     );
   });
 
@@ -324,6 +327,67 @@ void main() {
       find.text('Rival points · Kaya court · Zone 5 · 0 points'),
       findsOneWidget,
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('stats log audits undo and its selected indicator slides', (
+    tester,
+  ) async {
+    _useViewport(tester, const Size(1280, 800));
+    await _pumpLiveMatch(tester);
+
+    await _tapCourt(tester, x: 0.23, y: 0.61);
+    await tester.tap(find.byKey(const ValueKey('event-kill')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Undo last action'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('open-stats')));
+    await tester.pumpAndSettle();
+
+    final indicatorStart = tester.getRect(
+      find.byKey(const ValueKey('stats-sliding-indicator')),
+    );
+    expect(
+      tester
+          .widget<AnimatedAlign>(
+            find.byKey(const ValueKey('stats-sliding-align')),
+          )
+          .duration,
+      const Duration(milliseconds: 300),
+    );
+    await tester.tap(find.byKey(const ValueKey('stats-section-players')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(
+      tester
+          .widget<StatsSectionSelector>(find.byType(StatsSectionSelector))
+          .selected,
+      StatsSection.players,
+    );
+    expect(
+      tester
+          .widget<AnimatedAlign>(
+            find.byKey(const ValueKey('stats-sliding-align')),
+          )
+          .alignment
+          .resolve(TextDirection.ltr)
+          .x,
+      closeTo(-1 / 3, 0.0001),
+    );
+    await tester.pumpAndSettle();
+    final indicatorEnd = tester.getRect(
+      find.byKey(const ValueKey('stats-sliding-indicator')),
+    );
+    expect(indicatorEnd.left, greaterThan(indicatorStart.left));
+
+    await tester.tap(find.byKey(const ValueKey('stats-section-log')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('match-log-panel')), findsOneWidget);
+    expect(find.text('Rival point · Kill'), findsOneWidget);
+    expect(find.text('Undo · Rival point · Kill'), findsOneWidget);
+    expect(find.text('UNDONE'), findsOneWidget);
+    expect(find.textContaining('on Kaya court'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -470,10 +534,11 @@ void main() {
             size: phoneSize,
             textScaler: TextScaler.linear(1.2),
           ),
-          child: const LiveMatchScreen(),
+          child: LiveMatchScreen(repository: InMemoryMatchRepository()),
         ),
       ),
     );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('open-heatmap')));
     await tester.pumpAndSettle();
     await tester.pumpAndSettle();
@@ -510,8 +575,12 @@ void _useViewport(WidgetTester tester, Size size) {
 
 Future<void> _pumpLiveMatch(WidgetTester tester) async {
   await tester.pumpWidget(
-    MaterialApp(theme: KayaTheme.light(), home: const LiveMatchScreen()),
+    MaterialApp(
+      theme: KayaTheme.light(),
+      home: LiveMatchScreen(repository: InMemoryMatchRepository()),
+    ),
   );
+  await tester.pumpAndSettle();
 }
 
 Future<void> _tapCourt(
