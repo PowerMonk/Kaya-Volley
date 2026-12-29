@@ -111,12 +111,15 @@ class MatchPlayers extends Table {
   IntColumn get jerseyNumberSnapshot => integer().nullable()();
   TextColumn get roleSnapshot => text().nullable()();
   IntColumn get rosterOrder => integer().withDefault(const Constant(0))();
+  BoolColumn get isInRoster => boolean().withDefault(const Constant(true))();
+  IntColumn get startingPosition => integer().nullable()();
 
   @override
   List<Set<Column<Object>>> get uniqueKeys => [
     {id, matchTeamId, matchId},
     {id, matchId},
     {matchTeamId, jerseyNumberSnapshot},
+    {matchTeamId, startingPosition},
   ];
 
   @override
@@ -125,6 +128,8 @@ class MatchPlayers extends Table {
         'REFERENCES match_teams (id, match_id) ON DELETE CASCADE',
     'CHECK (jersey_number_snapshot IS NULL OR jersey_number_snapshot >= 0)',
     'CHECK (roster_order >= 0)',
+    'CHECK (starting_position IS NULL OR '
+        '(starting_position BETWEEN 1 AND 6 AND is_in_roster = 1))',
   ];
 }
 
@@ -373,7 +378,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase({QueryExecutor? executor}) : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -382,7 +387,11 @@ class AppDatabase extends _$AppDatabase {
       await _createIndexes();
     },
     onUpgrade: (migrator, from, to) async {
-      if (from < 2) await _upgradeLegacyV1(migrator);
+      if (from < 2) {
+        await _upgradeLegacyV1(migrator);
+        return;
+      }
+      if (from < 3) await _upgradeV2ToV3(migrator);
     },
     beforeOpen: (_) async {
       await customStatement('PRAGMA foreign_keys = ON');
@@ -401,6 +410,47 @@ class AppDatabase extends _$AppDatabase {
     if (violations.isNotEmpty) {
       throw StateError('Legacy match migration created foreign-key violations');
     }
+  }
+
+  Future<void> _upgradeV2ToV3(Migrator migrator) async {
+    // v3 adds match-roster membership/starting slots and permits jersey reuse
+    // after a roster member is removed. Rebuild both tables so existing v2
+    // rows are preserved while the new checks/indexes become active.
+    await customStatement('PRAGMA foreign_keys = OFF');
+    await transaction(() async {
+      await customStatement(
+        'DROP INDEX IF EXISTS idx_team_players_active_jersey',
+      );
+      await migrator.alterTable(TableMigration(teamPlayers));
+      await migrator.alterTable(
+        TableMigration(
+          matchPlayers,
+          newColumns: [matchPlayers.isInRoster, matchPlayers.startingPosition],
+          columnTransformer: {
+            matchPlayers.isInRoster: const Constant(true),
+            matchPlayers.startingPosition: const Constant(null),
+          },
+        ),
+      );
+      await customStatement('''
+        UPDATE match_players
+        SET starting_position = roster_order + 1
+        WHERE is_in_roster = 1
+          AND roster_order BETWEEN 0 AND 5
+          AND match_team_id IN (
+            SELECT id FROM match_teams WHERE side = 'kaya'
+          )
+      ''');
+      await _createIndexes();
+    });
+    final violations = await customSelect('PRAGMA foreign_key_check').get();
+    if (violations.isNotEmpty) {
+      await customStatement('PRAGMA foreign_keys = ON');
+      throw StateError(
+        'Roster schema migration created foreign-key violations',
+      );
+    }
+    await customStatement('PRAGMA foreign_keys = ON');
   }
 
   Future<void> _createIndexes() async {

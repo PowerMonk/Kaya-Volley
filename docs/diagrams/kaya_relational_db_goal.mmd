@@ -28,7 +28,7 @@ flowchart LR
     subgraph MATCH_SETUP["Match identity and frozen participants"]
       MATCHES["matches<br/>match_id INTEGER PK · name / status TEXT<br/>created / started / completed / archived INTEGER UTC<br/>set rules · match_wins_required INTEGER<br/>initial Kaya / Rival set wins INTEGER"]
       MATCH_TEAMS["match_teams<br/>match_team_id INTEGER PK · match_id INTEGER FK<br/>team_id INTEGER nullable FK · side TEXT · name_snapshot TEXT<br/>UNIQUE (match_id, side) · UNIQUE (match_team_id, match_id)"]
-      MATCH_PLAYERS["match_players<br/>match_player_id INTEGER PK · match_id / match_team_id FKs<br/>player_id INTEGER nullable FK · name / role TEXT<br/>jersey_number INTEGER snapshot<br/>UNIQUE (match_player_id, match_team_id, match_id)"]
+      MATCH_PLAYERS["match_players<br/>match_player_id INTEGER PK · match_id / match_team_id FKs<br/>player_id INTEGER nullable FK · name / role TEXT snapshots<br/>jersey_number · roster_order · is_in_roster<br/>starting_position nullable 1..6<br/>UNIQUE(team, jersey) · UNIQUE(team, start slot)"]
       MATCH_SETS["match_sets<br/>set_id INTEGER PK · match_id INTEGER FK · set_number INTEGER<br/>status TEXT · first_server / winner team FKs<br/>tracking_start_score pair · final_score pair<br/>history_scope per set · UNIQUE (match_id, set_number)<br/>UNIQUE (set_id, match_id)"]
     end
 

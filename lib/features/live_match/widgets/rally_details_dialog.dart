@@ -62,6 +62,10 @@ class RallyDetailsDialog extends StatelessWidget {
         : '${location.team == MatchTeam.kaya ? 'Kaya' : 'Rival'} court · '
               '${mapIsScoringLocation ? 'point location' : 'selected event location'} · '
               'captured at ${location.teamEndAtCapture.name} end';
+    final rotationContext =
+        'Kaya rotation ${resultEvent.kayaRotationAtStart} · '
+        'Rival rotation ${resultEvent.rivalRotationAtStart} · '
+        '${resultEvent.servingTeamAtStart == MatchTeam.kaya ? 'Kaya' : 'Rival'} serving';
 
     return Dialog(
       key: const ValueKey('rally-details-dialog'),
@@ -121,8 +125,27 @@ class RallyDetailsDialog extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                 ),
               ),
+              const SizedBox(height: 5),
+              Text(
+                rotationContext,
+                style: const TextStyle(
+                  color: KayaColors.blue,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
               const SizedBox(height: 10),
-              RallyCourtMap(location: location),
+              TweenAnimationBuilder<double>(
+                key: ValueKey('rally-court-fade-${selectedEvent.id}'),
+                tween: Tween<double>(begin: 0, end: 1),
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 360),
+                curve: Curves.easeOutCubic,
+                builder: (context, opacity, child) =>
+                    Opacity(opacity: opacity, child: child),
+                child: RallyCourtMap(location: location),
+              ),
               const SizedBox(height: 16),
               const Text(
                 'RALLY EVENTS',

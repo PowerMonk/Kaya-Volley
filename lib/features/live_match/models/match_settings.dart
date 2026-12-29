@@ -61,3 +61,16 @@ class MatchSettings {
     return null;
   }
 }
+
+/// Values applied from the match-settings page in one match-state change.
+class MatchSettingsResult {
+  const MatchSettingsResult({
+    required this.settings,
+    required this.roster,
+    required this.startingLineup,
+  });
+
+  final MatchSettings settings;
+  final List<CourtPlayer> roster;
+  final List<CourtPlayer> startingLineup;
+}

@@ -128,7 +128,7 @@ class MatchEngine {
     _state.rotation = 1;
     _state.rotationTurns = 0;
     _state.rivalRotation = 1;
-    _state.playersAtPositions = List.of(mockStartingLineup);
+    _state.playersAtPositions = List.of(_state.startingLineup);
     _state.kayaServing = firstServer == MatchTeam.kaya;
     _state.firstServeTeamInSet = firstServer;
     _state.kayaEnd = kayaEnd;
@@ -141,8 +141,32 @@ class MatchEngine {
   }
 
   void updateSettings(MatchSettings settings) {
+    updateConfiguration(
+      settings: settings,
+      roster: _state.roster,
+      startingLineup: _state.startingLineup,
+    );
+  }
+
+  void updateConfiguration({
+    required MatchSettings settings,
+    required List<CourtPlayer> roster,
+    required List<CourtPlayer> startingLineup,
+  }) {
+    _validateRoster(roster, startingLineup);
     _captureUndoFrame(MatchUndoTarget.settings, null);
     _state.settings = settings;
+    _state.roster = List.of(roster);
+    _state.startingLineup = List.of(startingLineup);
+    final setHasStarted =
+        _state.kayaPoints > 0 ||
+        _state.rivalPoints > 0 ||
+        _state.events.any((event) => event.setNumber == _state.setNumber);
+    if (!setHasStarted) {
+      _state.playersAtPositions = List.of(_state.startingLineup);
+      _state.rotation = 1;
+      _state.rotationTurns = 0;
+    }
     _applyDecidingSetEndChange();
     _evaluateSetCompletion();
   }
@@ -206,6 +230,27 @@ class MatchEngine {
         targetId: targetId,
       ),
     );
+  }
+
+  void _validateRoster(
+    List<CourtPlayer> roster,
+    List<CourtPlayer> startingLineup,
+  ) {
+    final rosterNumbers = roster.map((player) => player.number).toSet();
+    final startingNumbers = startingLineup
+        .map((player) => player.number)
+        .toSet();
+    if (rosterNumbers.length != roster.length) {
+      throw ArgumentError('Roster player numbers must be unique.');
+    }
+    if (startingLineup.length != 6 || startingNumbers.length != 6) {
+      throw ArgumentError(
+        'A volleyball starting lineup must contain six players.',
+      );
+    }
+    if (!startingNumbers.every(rosterNumbers.contains)) {
+      throw ArgumentError('Every starter must belong to the match roster.');
+    }
   }
 
   void _appendUndoEntry(MatchUndoTarget target, int? targetId) {

@@ -159,11 +159,27 @@ class _MatchHeatmapScreenState extends State<MatchHeatmapScreen> {
                                 SizedBox(
                                   width: courtWidth,
                                   height: courtHeight,
-                                  child: PointHeatmapCourt(
-                                    stats: stats,
-                                    selectedZone: _selectedZone,
-                                    onZoneSelected: (zone) =>
-                                        setState(() => _selectedZone = zone),
+                                  child: AnimatedSwitcher(
+                                    duration:
+                                        MediaQuery.disableAnimationsOf(context)
+                                        ? Duration.zero
+                                        : const Duration(milliseconds: 340),
+                                    switchInCurve: Curves.easeOutCubic,
+                                    switchOutCurve: Curves.easeInCubic,
+                                    transitionBuilder: (child, animation) =>
+                                        FadeTransition(
+                                          opacity: animation,
+                                          child: child,
+                                        ),
+                                    child: PointHeatmapCourt(
+                                      key: ValueKey(
+                                        'heatmap-court-${_selectedTeam.name}',
+                                      ),
+                                      stats: stats,
+                                      selectedZone: _selectedZone,
+                                      onZoneSelected: (zone) =>
+                                          setState(() => _selectedZone = zone),
+                                    ),
                                   ),
                                 ),
                                 SizedBox(height: compact ? 7 : 10),
