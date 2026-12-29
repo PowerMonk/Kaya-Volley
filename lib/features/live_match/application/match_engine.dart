@@ -55,6 +55,10 @@ class MatchEngine {
         : MatchTeam.rival;
     final rallyNumber = _state.activeRallyNumber ?? ++_state.rallyCounter;
     final pointWinner = type.pointWinnerFor(pendingMarker?.location);
+    final kayaPointsAfter =
+        _state.kayaPoints + (pointWinner == MatchTeam.kaya ? 1 : 0);
+    final rivalPointsAfter =
+        _state.rivalPoints + (pointWinner == MatchTeam.rival ? 1 : 0);
     final event = MatchEvent(
       id: eventId,
       type: type,
@@ -71,8 +75,13 @@ class MatchEngine {
           : type.defaultActorTeam,
       faultingTeam: type.defaultFaultingTeam,
       pointWinner: pointWinner,
+      kayaPointsAfter: kayaPointsAfter,
+      rivalPointsAfter: rivalPointsAfter,
       recordedAt: _clock(),
       playerNumber: selectedPlayerNumber,
+      playerNumbersAtStart: [
+        for (final player in _state.playersAtPositions) player.number,
+      ],
       courtLocation: pendingMarker?.location,
     );
     _state.logEntries.add(MatchLogEntry.rally(id: eventId, event: event));

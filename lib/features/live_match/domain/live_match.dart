@@ -60,7 +60,11 @@ extension CourtEndOpposite on CourtEnd {
       this == CourtEnd.left ? CourtEnd.right : CourtEnd.left;
 }
 
-/// A normalized point, independent of Flutter's Offset and Size types.
+/// A point with normalized, team-relative court coordinates.
+///
+/// `x` runs from the team's own end line (0) toward the net (1). `y` runs
+/// from the team's left sideline (0) to its right sideline (1), viewed while
+/// standing on that team's end and facing the net.
 class CourtCoordinate {
   const CourtCoordinate(this.x, this.y);
 
@@ -86,16 +90,20 @@ class CourtLocation {
   /// The team whose half contains the location, not the team that won the point.
   final MatchTeam team;
 
-  /// Normalized team-relative coordinates: end line to net, then team-left to right.
+  /// Normalized team-relative coordinates: baseline to net, then team-left to
+  /// team-right while facing the net. Values are in the closed interval [0, 1].
   final CourtCoordinate position;
 
-  /// Physical end when captured; retained for historical rendering/debugging.
+  /// Physical court end occupied by [team] when captured. This is the UI's
+  /// fixed left/right court end, not the team that won the rally.
   final CourtEnd teamEndAtCapture;
 
   factory CourtLocation.fromNormalizedScreenPoint({
     required CourtCoordinate screenPosition,
     required CourtEnd kayaEnd,
   }) {
+    assert(screenPosition.x >= 0 && screenPosition.x <= 1);
+    assert(screenPosition.y >= 0 && screenPosition.y <= 1);
     final onScreenLeft = screenPosition.x < 0.5;
     final kayaOnScreenLeft = kayaEnd == CourtEnd.left;
     final team = onScreenLeft == kayaOnScreenLeft
@@ -158,8 +166,11 @@ class MatchEvent {
     this.actorTeam,
     this.faultingTeam,
     this.pointWinner,
+    this.kayaPointsAfter,
+    this.rivalPointsAfter,
     required this.recordedAt,
     this.playerNumber,
+    this.playerNumbersAtStart,
     this.courtLocation,
   });
 
@@ -174,8 +185,11 @@ class MatchEvent {
   final MatchTeam? actorTeam;
   final MatchTeam? faultingTeam;
   final MatchTeam? pointWinner;
+  final int? kayaPointsAfter;
+  final int? rivalPointsAfter;
   final DateTime recordedAt;
   final int? playerNumber;
+  final List<int>? playerNumbersAtStart;
   final CourtLocation? courtLocation;
 
   Map<String, Object?> toJson() => {
@@ -190,8 +204,11 @@ class MatchEvent {
     'actorTeam': actorTeam?.name,
     'faultingTeam': faultingTeam?.name,
     'pointWinner': pointWinner?.name,
+    'kayaPointsAfter': kayaPointsAfter,
+    'rivalPointsAfter': rivalPointsAfter,
     'recordedAt': recordedAt.toIso8601String(),
     'playerNumber': playerNumber,
+    'playerNumbersAtStart': playerNumbersAtStart,
     'courtLocation': courtLocation?.toJson(),
   };
 
@@ -209,8 +226,13 @@ class MatchEvent {
     actorTeam: _enumOrNull(MatchTeam.values, json['actorTeam']),
     faultingTeam: _enumOrNull(MatchTeam.values, json['faultingTeam']),
     pointWinner: _enumOrNull(MatchTeam.values, json['pointWinner']),
+    kayaPointsAfter: json['kayaPointsAfter'] as int?,
+    rivalPointsAfter: json['rivalPointsAfter'] as int?,
     recordedAt: DateTime.parse(json['recordedAt']! as String),
     playerNumber: json['playerNumber'] as int?,
+    playerNumbersAtStart: (json['playerNumbersAtStart'] as List?)
+        ?.cast<int>()
+        .toList(growable: false),
     courtLocation: json['courtLocation'] == null
         ? null
         : CourtLocation.fromJson(

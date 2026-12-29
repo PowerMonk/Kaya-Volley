@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import '../../app/kaya_theme.dart';
 import 'application/match_engine.dart';
 import 'data/match_repository.dart';
-import 'data/sqflite_match_repository.dart';
 import 'domain/live_match.dart';
 import 'domain/match_state.dart';
 import 'models/match_settings.dart';
@@ -18,9 +17,9 @@ import 'widgets/quick_event_panel.dart';
 import 'widgets/set_outcome_panel.dart';
 
 class LiveMatchScreen extends StatefulWidget {
-  const LiveMatchScreen({this.repository, super.key});
+  const LiveMatchScreen({required this.repository, super.key});
 
-  final MatchRepository? repository;
+  final MatchRepository repository;
 
   @override
   State<LiveMatchScreen> createState() => _LiveMatchScreenState();
@@ -29,6 +28,7 @@ class LiveMatchScreen extends StatefulWidget {
 class _LiveMatchScreenState extends State<LiveMatchScreen> {
   late final MatchEngine _engine;
   late final MatchRepository _repository;
+  int? _matchId;
   Future<void> _pendingSave = Future<void>.value();
   bool _isReady = false;
   String? _persistenceError;
@@ -58,17 +58,41 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
   void initState() {
     super.initState();
     _engine = MatchEngine();
-    _repository = widget.repository ?? SqfliteMatchRepository();
+    _repository = widget.repository;
     unawaited(_restoreMatch());
   }
 
   Future<void> _restoreMatch() async {
     try {
-      final saved = await _repository.load();
+      final saved = await _repository.loadActive();
       if (saved != null) {
-        _engine.restore(saved);
+        _matchId = saved.summary.id;
+        _engine.restore(saved.snapshot);
       } else {
-        await _repository.save(_engine.snapshot());
+        final state = _engine.state;
+        _matchId = await _repository.createMatch(
+          NewMatchDraft(
+            name: 'Kaya demonstration match',
+            teams: [
+              MatchTeamDraft(
+                side: MatchTeam.kaya,
+                name: 'Kaya',
+                players: [
+                  for (final player in mockStartingLineup)
+                    MatchPlayerDraft(player: player),
+                ],
+              ),
+              const MatchTeamDraft(side: MatchTeam.rival, name: 'Rival'),
+            ],
+            initialSnapshot: _engine.snapshot(),
+            createdAt: DateTime.now(),
+            initialKayaSets: state.kayaSets,
+            initialRivalSets: state.rivalSets,
+            historyScope: 'imported_partial',
+            trackingStartKayaPoints: 10,
+            trackingStartRivalPoints: 10,
+          ),
+        );
       }
     } catch (error) {
       _persistenceError = error.toString();
@@ -94,8 +118,10 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
 
   void _persistMatch() {
     final snapshot = _engine.snapshot();
+    final matchId = _matchId;
+    if (matchId == null) return;
     _pendingSave = _pendingSave
-        .then((_) => _repository.save(snapshot))
+        .then((_) => _repository.saveSnapshot(matchId, snapshot))
         .catchError((Object error, StackTrace stackTrace) {
           if (!mounted) return;
           setState(() => _persistenceError = error.toString());
@@ -167,6 +193,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
           setNumber: _setNumber,
           logEntries: List.unmodifiable(_state.logEntries),
           undoneEventIds: _state.undoneEventIds,
+          players: List.unmodifiable(_playersAtPositions),
         ),
       ),
     );

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../app/kaya_theme.dart';
 import 'domain/live_match.dart';
 import 'widgets/match_log_panel.dart';
+import 'widgets/rally_details_dialog.dart';
 import 'widgets/stats_section_selector.dart';
 
 class MatchStatsScreen extends StatefulWidget {
@@ -16,6 +17,7 @@ class MatchStatsScreen extends StatefulWidget {
     required this.setNumber,
     required this.logEntries,
     required this.undoneEventIds,
+    required this.players,
     super.key,
   });
 
@@ -26,6 +28,7 @@ class MatchStatsScreen extends StatefulWidget {
   final int setNumber;
   final List<MatchLogEntry> logEntries;
   final Set<int> undoneEventIds;
+  final List<CourtPlayer> players;
 
   @override
   State<MatchStatsScreen> createState() => _MatchStatsScreenState();
@@ -33,6 +36,30 @@ class MatchStatsScreen extends StatefulWidget {
 
 class _MatchStatsScreenState extends State<MatchStatsScreen> {
   StatsSection _selectedSection = StatsSection.team;
+
+  void _openRallyDetails(MatchEvent selectedEvent) {
+    final events =
+        widget.logEntries
+            .where(
+              (entry) =>
+                  entry.kind == MatchLogEntryKind.rallyEvent &&
+                  entry.event!.setNumber == selectedEvent.setNumber &&
+                  entry.event!.rallyNumber == selectedEvent.rallyNumber,
+            )
+            .map((entry) => entry.event!)
+            .toList()
+          ..sort((first, second) => first.id.compareTo(second.id));
+
+    showDialog<void>(
+      context: context,
+      builder: (context) => RallyDetailsDialog(
+        selectedEvent: selectedEvent,
+        rallyEvents: events,
+        undoneEventIds: widget.undoneEventIds,
+        players: widget.players,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -151,6 +178,8 @@ class _MatchStatsScreenState extends State<MatchStatsScreen> {
                           child: MatchLogPanel(
                             entries: widget.logEntries,
                             undoneEventIds: widget.undoneEventIds,
+                            players: widget.players,
+                            onEventTap: _openRallyDetails,
                             compact: compact,
                           ),
                         )

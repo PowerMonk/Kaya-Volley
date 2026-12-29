@@ -1,5 +1,8 @@
 flowchart LR
   %% Solid arrows show application/write flow; dotted arrows label FKs or read/copy projections.
+  %% court_u: own end line (0) to net (1); court_v: own left (0) to right (1) facing the net.
+  %% court_team is the half containing the ball; court_end_at_capture is that half's physical left/right end.
+  %% Coordinates stay team-relative through court switches; heatmaps mirror them into a Kaya-left canonical court.
   subgraph APP["Flutter application · offline-first"]
     UI["Presentation<br/>Live match · history · stats · heatmap"]
     SERVICE["Match application service<br/>load / record / undo / start set"]
@@ -23,22 +26,22 @@ flowchart LR
     end
 
     subgraph MATCH_SETUP["Match identity and frozen participants"]
-      MATCHES["matches<br/>match_id INTEGER PK · status TEXT<br/>started_at / ended_at INTEGER UTC<br/>rule columns INTEGER · history_completeness TEXT"]
-      MATCH_TEAMS["match_teams<br/>match_team_id INTEGER PK · match_id INTEGER FK<br/>team_id INTEGER nullable FK · side TEXT · name_snapshot TEXT<br/>UNIQUE (match_id, side)"]
-      MATCH_PLAYERS["match_players<br/>match_player_id INTEGER PK · match_team_id INTEGER FK<br/>player_id INTEGER nullable FK · name / role TEXT<br/>jersey_number INTEGER snapshot"]
-      MATCH_SETS["match_sets<br/>set_id INTEGER PK · match_id INTEGER FK · set_number INTEGER<br/>status TEXT · first_server / winner INTEGER FKs<br/>tracking_start_score INTEGER pair · final_score INTEGER pair<br/>history_complete_from_start INTEGER · UNIQUE (match_id, set_number)"]
+      MATCHES["matches<br/>match_id INTEGER PK · name / status TEXT<br/>created / started / completed / archived INTEGER UTC<br/>set rules · match_wins_required INTEGER<br/>initial Kaya / Rival set wins INTEGER"]
+      MATCH_TEAMS["match_teams<br/>match_team_id INTEGER PK · match_id INTEGER FK<br/>team_id INTEGER nullable FK · side TEXT · name_snapshot TEXT<br/>UNIQUE (match_id, side) · UNIQUE (match_team_id, match_id)"]
+      MATCH_PLAYERS["match_players<br/>match_player_id INTEGER PK · match_id / match_team_id FKs<br/>player_id INTEGER nullable FK · name / role TEXT<br/>jersey_number INTEGER snapshot<br/>UNIQUE (match_player_id, match_team_id, match_id)"]
+      MATCH_SETS["match_sets<br/>set_id INTEGER PK · match_id INTEGER FK · set_number INTEGER<br/>status TEXT · first_server / winner team FKs<br/>tracking_start_score pair · final_score pair<br/>history_scope per set · UNIQUE (match_id, set_number)<br/>UNIQUE (set_id, match_id)"]
     end
 
     subgraph HISTORY["Normalized match history"]
-      RALLIES["rallies<br/>rally_id INTEGER PK · set_id INTEGER FK · sequence INTEGER<br/>status TEXT · started_at / completed_at INTEGER UTC<br/>serving_team / server INTEGER FKs<br/>UNIQUE (set_id, sequence)"]
-      ROTATIONS["rally_rotations<br/>rally_id INTEGER PK/FK · match_team_id INTEGER PK/FK<br/>rotation_number INTEGER · PK (rally_id, match_team_id)"]
-      LINEUP["rally_lineup_players<br/>rally_id INTEGER FK · match_team_id INTEGER FK<br/>position INTEGER · match_player_id INTEGER nullable FK<br/>PK (rally_id, match_team_id, position)"]
-      LOG["match_log_entries<br/>log_entry_id INTEGER PK · match_id INTEGER FK<br/>sequence INTEGER · kind TEXT EVENT / UNDO / ACTION<br/>target_log_entry_id INTEGER self-FK · occurred_at INTEGER UTC<br/>UNIQUE (match_id, sequence)"]
-      EVENTS["match_events<br/>event_id INTEGER PK · log_entry_id INTEGER UNIQUE/FK<br/>rally_id INTEGER FK · event_type TEXT<br/>actor / fault / point_winner / court_team INTEGER FKs<br/>x/y REAL · court_end TEXT · metadata_json TEXT nullable"]
+      RALLIES["rallies<br/>rally_id INTEGER PK · match_id / set_id composite FKs<br/>sequence INTEGER · serving team / server composite FKs<br/>started_at INTEGER UTC<br/>UNIQUE (set_id, sequence) · UNIQUE (rally_id, match_id)"]
+      ROTATIONS["rally_rotations<br/>rally_id / match_id composite FK<br/>match_team_id / match_id composite FK<br/>rotation_number INTEGER · PK (rally_id, match_team_id)"]
+      LINEUP["rally_lineup_players<br/>rally_id / match_id composite FK<br/>match_team_id / match_id composite FK<br/>position INTEGER CHECK 1..6<br/>match_player / match_team / match_id composite FK<br/>UNIQUE (rally, team, player) prevents duplicate positions"]
+      LOG["match_log_entries<br/>log_entry_id INTEGER PK · match_id INTEGER FK<br/>sequence INTEGER · kind TEXT EVENT / UNDO / ACTION<br/>target_log_entry_id nullable self-FK<br/>target_kind / target_value · occurred_at INTEGER UTC<br/>UNIQUE (match_id, sequence)"]
+      EVENTS["match_events<br/>event_id INTEGER PK · match_id INTEGER FK<br/>log_entry_id UNIQUE + match_id composite FK<br/>rally_id + match_id composite FK · event_type TEXT<br/>actor / fault / point_winner / court_team scoped FKs<br/>score_after pair INTEGER<br/>court_u / court_v REAL · court_end TEXT<br/>coordinate CHECK: all absent OR all valid · metadata_json TEXT<br/>event order comes from match_log_entries.sequence"]
     end
 
     subgraph CHECKPOINT["Operational recovery · one checkpoint per live match"]
-      SNAPSHOT["match_state_snapshots<br/>match_id INTEGER PK/FK · format_version INTEGER<br/>state_json / undo_stack_json TEXT<br/>last_log_sequence INTEGER · updated_at INTEGER UTC<br/>No historical event list in JSON"]
+      SNAPSHOT["match_state_snapshots<br/>match_id INTEGER PK/FK · current_set_id composite FK<br/>format_version INTEGER · state_json / undo_stack_json TEXT<br/>last_log_sequence INTEGER · updated_at INTEGER UTC<br/>No historical event list in JSON"]
     end
 
     MIGRATION["v1 import<br/>active_match.payload → match + snapshots + sets + rallies + log/events<br/>retain the old row until validated; mark its history partial"]
@@ -61,24 +64,24 @@ flowchart LR
     PLAYERS -. "FK player_id · 1:N" .-> TEAM_PLAYERS
     MATCHES -. "FK match_id · 1:N" .-> MATCH_TEAMS
     TEAMS -. "optional canonical link; copy name" .-> MATCH_TEAMS
-    MATCH_TEAMS -. "FK match_team_id · 1:N" .-> MATCH_PLAYERS
+    MATCH_TEAMS -. "composite FK (match_team_id, match_id) · 1:N" .-> MATCH_PLAYERS
     PLAYERS -. "optional canonical link; copy player fields" .-> MATCH_PLAYERS
     TEAM_PLAYERS -. "copy current roster at match creation" .-> MATCH_PLAYERS
     MATCHES -. "FK match_id · 1:N" .-> MATCH_SETS
-    MATCH_SETS -. "FK set_id · 1:N" .-> RALLIES
-    RALLIES -. "FK rally_id · 1:N" .-> ROTATIONS
-    MATCH_TEAMS -. "FK match_team_id" .-> ROTATIONS
-    RALLIES -. "FK rally_id · 1:N" .-> LINEUP
-    MATCH_TEAMS -. "FK match_team_id" .-> LINEUP
-    MATCH_PLAYERS -. "FK match_player_id" .-> LINEUP
+    MATCH_SETS -. "composite FK (set_id, match_id) · 1:N" .-> RALLIES
+    RALLIES -. "composite FK (rally_id, match_id) · 1:N" .-> ROTATIONS
+    MATCH_TEAMS -. "composite FK (match_team_id, match_id)" .-> ROTATIONS
+    RALLIES -. "composite FK (rally_id, match_id) · 1:N" .-> LINEUP
+    MATCH_TEAMS -. "composite FK (match_team_id, match_id)" .-> LINEUP
+    MATCH_PLAYERS -. "composite FK (player, team, match)" .-> LINEUP
     MATCHES -. "FK match_id · ordered timeline" .-> LOG
-    LOG -. "FK log_entry_id · event detail 0..1" .-> EVENTS
-    LOG -. "FK target_log_entry_id · undo target" .-> LOG
-    RALLIES -. "FK rally_id · 1:N" .-> EVENTS
-    MATCH_PLAYERS -. "optional actor / server FK" .-> EVENTS
-    MATCH_TEAMS -. "winner / fault / court-side FKs" .-> EVENTS
+    LOG -. "composite FK (log_entry_id, match_id) · event detail 0..1" .-> EVENTS
+    LOG -. "composite self-FK target · same match only" .-> LOG
+    RALLIES -. "composite FK (rally_id, match_id) · 1:N" .-> EVENTS
+    MATCH_PLAYERS -. "optional actor FK scoped to match" .-> EVENTS
+    MATCH_TEAMS -. "winner / fault / court-side FKs scoped to match" .-> EVENTS
     MATCHES -. "PK/FK match_id · 0..1 checkpoint" .-> SNAPSHOT
-    INDEXES["Query indexes<br/>matches(status, started_at)<br/>log(match_id, sequence)<br/>rallies(set_id, sequence)<br/>events(actor, type, point winner, court team)"]
+    INDEXES["Query indexes<br/>matches(status, started_at)<br/>log(match_id, sequence) · rallies(set_id, sequence)<br/>partial UNIQUE active roster(team_id, jersey_number)<br/>events(actor, type, point winner, court team)<br/>rotation(team, number) · lineup(player, rally)"]
     INDEXES -. "indexes" .-> MATCHES
     INDEXES -. "indexes" .-> LOG
     INDEXES -. "indexes" .-> RALLIES
