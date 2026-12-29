@@ -266,6 +266,7 @@ String _undoDescription(MatchLogEntry entry, Map<int, MatchEvent> eventsById) {
     MatchUndoTarget.courtEnds => 'court-end change',
     MatchUndoTarget.settings => 'match settings change',
     MatchUndoTarget.nextSet => 'next-set transition',
+    MatchUndoTarget.substitution => 'player substitution',
     null => 'last action',
   };
   return 'Undo · $description';

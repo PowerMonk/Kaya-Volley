@@ -8,6 +8,7 @@ import '../models/live_match.dart';
 class CourtPanel extends StatefulWidget {
   const CourtPanel({
     required this.playersAtPositions,
+    required this.benchPlayers,
     required this.rotation,
     required this.rotationTurns,
     required this.kayaServing,
@@ -16,12 +17,14 @@ class CourtPanel extends StatefulWidget {
     required this.selectedPlayerNumber,
     required this.compact,
     required this.onSwapEnds,
+    required this.onChangePlayers,
     required this.onCourtTap,
     required this.onPlayerSelected,
     super.key,
   });
 
   final List<CourtPlayer> playersAtPositions;
+  final List<CourtPlayer> benchPlayers;
   final int rotation;
   final int rotationTurns;
   final bool kayaServing;
@@ -30,6 +33,7 @@ class CourtPanel extends StatefulWidget {
   final int? selectedPlayerNumber;
   final bool compact;
   final VoidCallback onSwapEnds;
+  final VoidCallback onChangePlayers;
   final ValueChanged<CourtLocation> onCourtTap;
   final ValueChanged<int> onPlayerSelected;
 
@@ -108,6 +112,12 @@ class _CourtPanelState extends State<CourtPanel> {
                 compact: widget.compact,
               ),
               const SizedBox(width: 7),
+              _ChangePlayerButton(
+                compact: widget.compact,
+                enabled: widget.benchPlayers.isNotEmpty,
+                onPressed: widget.onChangePlayers,
+              ),
+              const SizedBox(width: 6),
               _SwapEndsButton(
                 compact: widget.compact,
                 kayaEnd: widget.kayaEnd,
@@ -126,6 +136,8 @@ class _CourtPanelState extends State<CourtPanel> {
                     ),
                   ),
           ),
+          const SizedBox(height: 5),
+          _BenchStrip(players: widget.benchPlayers, compact: widget.compact),
         ],
       ),
     );
@@ -136,15 +148,13 @@ class _CourtPanelState extends State<CourtPanel> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final boardSize = Size(constraints.maxWidth, constraints.maxHeight);
-        final tokenSize = math
-            .min(
-              62.0,
-              math.max(
-                42.0,
-                math.min(boardSize.height * 0.24, boardSize.width * 0.095),
-              ),
-            )
+        final tokenWidth = math
+            .min(120.0, math.max(54.0, boardSize.width * 0.17))
             .toDouble();
+        final tokenDiameter = math
+            .min(44.0, math.max(28.0, boardSize.height * 0.2))
+            .toDouble();
+        final tokenHeight = tokenDiameter + 15;
         final positions = <int, Offset>{
           1: const Offset(0.13, 0.76),
           2: const Offset(0.42, 0.76),
@@ -210,7 +220,9 @@ class _CourtPanelState extends State<CourtPanel> {
                   positionNumber: index + 1,
                   position: positions[index + 1]!,
                   boardSize: boardSize,
-                  tokenSize: tokenSize,
+                  tokenWidth: tokenWidth,
+                  tokenHeight: tokenHeight,
+                  tokenDiameter: tokenDiameter,
                   serving: widget.kayaServing && index == 0,
                   selected:
                       widget.playersAtPositions[index].number ==
@@ -224,6 +236,7 @@ class _CourtPanelState extends State<CourtPanel> {
                   child: _CourtLegend(
                     pendingPlay: widget.pendingMarker != null,
                     selectedPlayerNumber: widget.selectedPlayerNumber,
+                    players: widget.playersAtPositions,
                     compact: widget.compact,
                   ),
                 ),
@@ -245,7 +258,9 @@ class _CourtPanelState extends State<CourtPanel> {
     required int positionNumber,
     required Offset position,
     required Size boardSize,
-    required double tokenSize,
+    required double tokenWidth,
+    required double tokenHeight,
+    required double tokenDiameter,
     required bool serving,
     required bool selected,
     required bool reduceMotion,
@@ -256,16 +271,17 @@ class _CourtPanelState extends State<CourtPanel> {
           ? Duration.zero
           : const Duration(milliseconds: 560),
       curve: Curves.easeInOutCubic,
-      left: position.dx * boardSize.width - tokenSize / 2,
-      top: position.dy * boardSize.height - tokenSize / 2,
-      width: tokenSize,
-      height: tokenSize,
+      left: position.dx * boardSize.width - tokenWidth / 2,
+      top: position.dy * boardSize.height - tokenHeight / 2,
+      width: tokenWidth,
+      height: tokenHeight,
       child: _PlayerToken(
         player: player,
         positionNumber: positionNumber,
         serving: serving,
         selected: selected,
         reduceMotion: reduceMotion,
+        tokenDiameter: tokenDiameter,
         onTap: () => widget.onPlayerSelected(player.number),
       ),
     );
@@ -279,6 +295,7 @@ class _PlayerToken extends StatelessWidget {
     required this.serving,
     required this.selected,
     required this.reduceMotion,
+    required this.tokenDiameter,
     required this.onTap,
   });
 
@@ -287,6 +304,7 @@ class _PlayerToken extends StatelessWidget {
   final bool serving;
   final bool selected;
   final bool reduceMotion;
+  final double tokenDiameter;
   final VoidCallback onTap;
 
   @override
@@ -294,8 +312,7 @@ class _PlayerToken extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label:
-          '${selected ? 'Deselect' : 'Select'} ${player.name} #${player.number}, ${player.role}, position $positionNumber',
+      label: '${player.name} #${player.number}, position $positionNumber',
       child: Tooltip(
         message: selected
             ? 'Tap to deselect ${player.name}'
@@ -308,23 +325,10 @@ class _PlayerToken extends StatelessWidget {
                 ? Duration.zero
                 : const Duration(milliseconds: 220),
             decoration: BoxDecoration(
-              color: KayaColors.surface,
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: selected
-                    ? KayaColors.blue
-                    : serving
-                    ? KayaColors.orange
-                    : Colors.white,
-                width: selected || serving ? 3 : 1.5,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: KayaColors.ink.withValues(alpha: 0.22),
-                  blurRadius: 9,
-                  offset: const Offset(0, 3),
-                ),
-              ],
+              color: selected
+                  ? KayaColors.blue.withValues(alpha: 0.16)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(9),
             ),
             child: Stack(
               clipBehavior: Clip.none,
@@ -333,24 +337,53 @@ class _PlayerToken extends StatelessWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        '${player.number}',
-                        style: const TextStyle(
-                          color: KayaColors.ink,
-                          fontSize: 18,
-                          height: 1,
-                          fontWeight: FontWeight.w900,
+                      Container(
+                        width: tokenDiameter,
+                        height: tokenDiameter,
+                        decoration: BoxDecoration(
+                          color: KayaColors.surface,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: selected
+                                ? KayaColors.blue
+                                : serving
+                                ? KayaColors.orange
+                                : Colors.white,
+                            width: selected || serving ? 3 : 1.5,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: KayaColors.ink.withValues(alpha: 0.22),
+                              blurRadius: 9,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          '${player.number}',
+                          style: TextStyle(
+                            color: KayaColors.ink,
+                            fontSize: math.max(12, tokenDiameter * 0.42),
+                            height: 1,
+                            fontWeight: FontWeight.w900,
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 3),
+                      const SizedBox(height: 2),
                       Text(
-                        player.role,
-                        style: const TextStyle(
-                          color: KayaColors.muted,
-                          fontSize: 8,
+                        player.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: tokenDiameter < 34 ? 6.5 : 8,
                           height: 1,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.5,
+                          fontWeight: FontWeight.w900,
+                          shadows: const [
+                            Shadow(color: Colors.black87, blurRadius: 3),
+                          ],
                         ),
                       ),
                     ],
@@ -688,6 +721,164 @@ class _ServeIndicator extends StatelessWidget {
   }
 }
 
+class _BenchStrip extends StatelessWidget {
+  const _BenchStrip({required this.players, required this.compact});
+
+  final List<CourtPlayer> players;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: compact ? 40 : 48,
+      child: Row(
+        children: [
+          Icon(
+            Icons.groups_2_outlined,
+            color: KayaColors.muted,
+            size: compact ? 13 : 15,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            'BENCH',
+            style: TextStyle(
+              color: KayaColors.muted,
+              fontSize: compact ? 7 : 8,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 0.35,
+            ),
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: players.isEmpty
+                ? const Text(
+                    'No substitutes',
+                    style: TextStyle(
+                      color: KayaColors.muted,
+                      fontSize: 8,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  )
+                : ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: players.length,
+                    separatorBuilder: (context, index) =>
+                        const SizedBox(width: 6),
+                    itemBuilder: (context, index) =>
+                        _BenchPlayerChip(player: players[index]),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BenchPlayerChip extends StatelessWidget {
+  const _BenchPlayerChip({required this.player});
+
+  final CourtPlayer player;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: ValueKey('bench-player-${player.number}'),
+      width: 100,
+      margin: const EdgeInsets.symmetric(vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: KayaColors.canvas,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: KayaColors.line),
+      ),
+      child: Row(
+        children: [
+          Text(
+            '#${player.number}',
+            style: const TextStyle(
+              color: KayaColors.blue,
+              fontSize: 8,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Text(
+              player.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: KayaColors.ink,
+                fontSize: 8,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChangePlayerButton extends StatelessWidget {
+  const _ChangePlayerButton({
+    required this.compact,
+    required this.enabled,
+    required this.onPressed,
+  });
+
+  final bool compact;
+  final bool enabled;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: enabled
+          ? 'Substitute a player from the bench'
+          : 'Bench is empty',
+      child: Material(
+        color: enabled ? KayaColors.blue : KayaColors.muted,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          key: const ValueKey('change-players'),
+          onTap: enabled ? onPressed : null,
+          borderRadius: BorderRadius.circular(12),
+          child: SizedBox(
+            height: compact ? 40 : null,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: compact ? 8 : 10,
+                vertical: compact ? 0 : 8,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.swap_horiz_rounded,
+                    color: Colors.white,
+                    size: compact ? 14 : 16,
+                  ),
+                  const SizedBox(width: 3),
+                  Text(
+                    'CHANGE',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: compact ? 7 : 8,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SwapEndsButton extends StatelessWidget {
   const _SwapEndsButton({
     required this.compact,
@@ -774,16 +965,21 @@ class _CourtLegend extends StatelessWidget {
   const _CourtLegend({
     required this.pendingPlay,
     required this.selectedPlayerNumber,
+    required this.players,
     required this.compact,
   });
 
   final bool pendingPlay;
   final int? selectedPlayerNumber;
+  final List<CourtPlayer> players;
   final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    final playerName = playerNameForNumber(selectedPlayerNumber);
+    final playerName = playerNameForNumber(
+      selectedPlayerNumber,
+      players: players,
+    );
     final instruction = pendingPlay
         ? playerName == null
               ? 'BALL PLACED · CHOOSE AN EVENT · SCORE CHANGES ON COMMIT'
