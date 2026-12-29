@@ -25,6 +25,7 @@ class MatchState {
     required this.markerSequence,
     required this.selectedPlayerNumber,
     required this.kayaServing,
+    this.playerChangesUsed = 0,
     required Iterable<CourtPlayer> playersAtPositions,
     required Iterable<CourtPlayer> roster,
     required Iterable<CourtPlayer> startingLineup,
@@ -57,6 +58,7 @@ class MatchState {
   int markerSequence;
   int? selectedPlayerNumber;
   bool kayaServing;
+  int playerChangesUsed;
   List<CourtPlayer> playersAtPositions;
   List<CourtPlayer> roster;
   List<CourtPlayer> startingLineup;
@@ -114,6 +116,7 @@ class MatchState {
     markerSequence: markerSequence,
     selectedPlayerNumber: selectedPlayerNumber,
     kayaServing: kayaServing,
+    playerChangesUsed: playerChangesUsed,
     playersAtPositions: playersAtPositions,
     roster: roster,
     startingLineup: startingLineup,
@@ -234,6 +237,7 @@ class MatchState {
       'decidingSetPoints': settings.decidingSetPoints,
       'winByTwo': settings.winByTwo,
       'maxExtraPoints': settings.maxExtraPoints,
+      'maxPlayerChanges': settings.maxPlayerChanges,
     },
     'firstServeTeamInSet': firstServeTeamInSet.name,
     'decidingSetEndsChanged': decidingSetEndsChanged,
@@ -244,6 +248,7 @@ class MatchState {
     'markerSequence': markerSequence,
     'selectedPlayerNumber': selectedPlayerNumber,
     'kayaServing': kayaServing,
+    'playerChangesUsed': playerChangesUsed,
     'playersAtPositions': playersAtPositions
         .map((player) => player.toJson())
         .toList(),
@@ -296,6 +301,7 @@ class MatchState {
         decidingSetPoints: rawSettings['decidingSetPoints']! as int,
         winByTwo: rawSettings['winByTwo']! as bool,
         maxExtraPoints: rawSettings['maxExtraPoints'] as int?,
+        maxPlayerChanges: rawSettings['maxPlayerChanges'] as int? ?? 6,
       ),
       firstServeTeamInSet: MatchTeam.values.byName(
         json['firstServeTeamInSet']! as String,
@@ -318,6 +324,7 @@ class MatchState {
       markerSequence: json['markerSequence']! as int,
       selectedPlayerNumber: json['selectedPlayerNumber'] as int?,
       kayaServing: json['kayaServing']! as bool,
+      playerChangesUsed: json['playerChangesUsed'] as int? ?? 0,
       playersAtPositions: playersAtPositions,
       roster: roster,
       startingLineup: startingLineup,

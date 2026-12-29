@@ -158,6 +158,7 @@ class DriftMatchRepository implements MatchRepository {
             decidingSetPoints: Value(state.settings.decidingSetPoints),
             winByTwo: Value(state.settings.winByTwo),
             maxExtraPoints: Value(state.settings.maxExtraPoints),
+            maxPlayerChanges: Value(state.settings.maxPlayerChanges),
             initialKayaSets: Value(draft.initialKayaSets),
             initialRivalSets: Value(draft.initialRivalSets),
           ),
@@ -828,6 +829,7 @@ class DriftMatchRepository implements MatchRepository {
         decidingSetPoints: Value(state.settings.decidingSetPoints),
         winByTwo: Value(state.settings.winByTwo),
         maxExtraPoints: Value(state.settings.maxExtraPoints),
+        maxPlayerChanges: Value(state.settings.maxPlayerChanges),
       ),
     );
   }
@@ -1107,6 +1109,7 @@ class DriftMatchRepository implements MatchRepository {
         'decidingSetPoints': match.decidingSetPoints,
         'winByTwo': match.winByTwo,
         'maxExtraPoints': match.maxExtraPoints,
+        'maxPlayerChanges': match.maxPlayerChanges,
       },
       'setNumber': currentSet.setNumber,
       'kayaSets': kayaSets,
@@ -1408,12 +1411,14 @@ bool _sameRecoveryState(
       first.markerSequence != second.markerSequence ||
       first.selectedPlayerNumber != second.selectedPlayerNumber ||
       first.nextLogEntryId != second.nextLogEntryId ||
+      first.playerChangesUsed != second.playerChangesUsed ||
       first.completedSetWinner != second.completedSetWinner ||
       first.matchWinner != second.matchWinner ||
       first.settings.regularSetPoints != second.settings.regularSetPoints ||
       first.settings.decidingSetPoints != second.settings.decidingSetPoints ||
       first.settings.winByTwo != second.settings.winByTwo ||
       first.settings.maxExtraPoints != second.settings.maxExtraPoints ||
+      first.settings.maxPlayerChanges != second.settings.maxPlayerChanges ||
       first.logEntries.length != second.logEntries.length ||
       first.completedSets.length != second.completedSets.length ||
       first.playersAtPositions.length != second.playersAtPositions.length ||

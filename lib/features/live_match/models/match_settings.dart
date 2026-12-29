@@ -11,14 +11,17 @@ class MatchSettings {
     this.decidingSetPoints = 15,
     this.winByTwo = true,
     this.maxExtraPoints,
+    this.maxPlayerChanges = 6,
   }) : assert(regularSetPoints > 0),
        assert(decidingSetPoints > 0),
-       assert(maxExtraPoints == null || maxExtraPoints >= 0);
+       assert(maxExtraPoints == null || maxExtraPoints >= 0),
+       assert(maxPlayerChanges >= 0);
 
   final int regularSetPoints;
   final int decidingSetPoints;
   final bool winByTwo;
   final int? maxExtraPoints;
+  final int maxPlayerChanges;
 
   int targetForSet(int setNumber) =>
       setNumber == 5 ? decidingSetPoints : regularSetPoints;

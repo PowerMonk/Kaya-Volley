@@ -12,6 +12,8 @@ class CourtPanel extends StatefulWidget {
     required this.rotation,
     required this.rotationTurns,
     required this.kayaServing,
+    required this.playerChangesUsed,
+    required this.maximumPlayerChanges,
     required this.kayaEnd,
     required this.pendingMarker,
     required this.selectedPlayerNumber,
@@ -28,6 +30,8 @@ class CourtPanel extends StatefulWidget {
   final int rotation;
   final int rotationTurns;
   final bool kayaServing;
+  final int playerChangesUsed;
+  final int maximumPlayerChanges;
   final CourtEnd kayaEnd;
   final PendingCourtMarker? pendingMarker;
   final int? selectedPlayerNumber;
@@ -114,7 +118,11 @@ class _CourtPanelState extends State<CourtPanel> {
               const SizedBox(width: 7),
               _ChangePlayerButton(
                 compact: widget.compact,
-                enabled: widget.benchPlayers.isNotEmpty,
+                enabled:
+                    widget.benchPlayers.isNotEmpty &&
+                    widget.playerChangesUsed < widget.maximumPlayerChanges,
+                playerChangesUsed: widget.playerChangesUsed,
+                maximumPlayerChanges: widget.maximumPlayerChanges,
                 onPressed: widget.onChangePlayers,
               ),
               const SizedBox(width: 6),
@@ -137,7 +145,12 @@ class _CourtPanelState extends State<CourtPanel> {
                   ),
           ),
           const SizedBox(height: 5),
-          _BenchStrip(players: widget.benchPlayers, compact: widget.compact),
+          _BenchStrip(
+            players: widget.benchPlayers,
+            compact: widget.compact,
+            playerChangesUsed: widget.playerChangesUsed,
+            maximumPlayerChanges: widget.maximumPlayerChanges,
+          ),
         ],
       ),
     );
@@ -722,10 +735,17 @@ class _ServeIndicator extends StatelessWidget {
 }
 
 class _BenchStrip extends StatelessWidget {
-  const _BenchStrip({required this.players, required this.compact});
+  const _BenchStrip({
+    required this.players,
+    required this.compact,
+    required this.playerChangesUsed,
+    required this.maximumPlayerChanges,
+  });
 
   final List<CourtPlayer> players;
   final bool compact;
+  final int playerChangesUsed;
+  final int maximumPlayerChanges;
 
   @override
   Widget build(BuildContext context) {
@@ -739,14 +759,28 @@ class _BenchStrip extends StatelessWidget {
             size: compact ? 13 : 15,
           ),
           const SizedBox(width: 4),
-          Text(
-            'BENCH',
-            style: TextStyle(
-              color: KayaColors.muted,
-              fontSize: compact ? 7 : 8,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 0.35,
-            ),
+          Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'BENCH',
+                style: TextStyle(
+                  color: KayaColors.muted,
+                  fontSize: compact ? 7 : 8,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 0.35,
+                ),
+              ),
+              Text(
+                '$playerChangesUsed/$maximumPlayerChanges CHANGES',
+                style: TextStyle(
+                  color: KayaColors.muted,
+                  fontSize: compact ? 6 : 7,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
           ),
           const SizedBox(width: 7),
           Expanded(
@@ -824,18 +858,24 @@ class _ChangePlayerButton extends StatelessWidget {
   const _ChangePlayerButton({
     required this.compact,
     required this.enabled,
+    required this.playerChangesUsed,
+    required this.maximumPlayerChanges,
     required this.onPressed,
   });
 
   final bool compact;
   final bool enabled;
+  final int playerChangesUsed;
+  final int maximumPlayerChanges;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
     return Tooltip(
       message: enabled
-          ? 'Substitute a player from the bench'
+          ? 'Substitute a player · $playerChangesUsed of $maximumPlayerChanges changes used'
+          : playerChangesUsed >= maximumPlayerChanges
+          ? 'Player-change limit reached for this set'
           : 'Bench is empty',
       child: Material(
         color: enabled ? KayaColors.blue : KayaColors.muted,

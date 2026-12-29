@@ -17,30 +17,71 @@ class ChangePlayerDialog extends StatefulWidget {
   const ChangePlayerDialog({
     required this.playersAtPositions,
     required this.benchPlayers,
+    required this.playerChangesUsed,
+    required this.maxPlayerChanges,
     super.key,
   });
 
   final List<CourtPlayer> playersAtPositions;
   final List<CourtPlayer> benchPlayers;
+  final int playerChangesUsed;
+  final int maxPlayerChanges;
 
   @override
   State<ChangePlayerDialog> createState() => _ChangePlayerDialogState();
 }
 
 class _ChangePlayerDialogState extends State<ChangePlayerDialog> {
+  late List<CourtPlayer> _playersAtPositions;
+  late List<CourtPlayer> _benchPlayers;
   int? _playerLeavingNumber;
   int? _playerEnteringNumber;
+  int? _swappingOutNumber;
+  int? _swappingInNumber;
+  bool _isApplying = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _playersAtPositions = List.of(widget.playersAtPositions);
+    _benchPlayers = List.of(widget.benchPlayers);
+  }
 
   void _confirm() {
+    if (_isApplying) return;
     final playerLeavingNumber = _playerLeavingNumber;
     final playerEnteringNumber = _playerEnteringNumber;
     if (playerLeavingNumber == null || playerEnteringNumber == null) return;
-    Navigator.of(context).pop(
-      CourtSubstitution(
-        playerLeavingNumber: playerLeavingNumber,
-        playerEnteringNumber: playerEnteringNumber,
-      ),
+
+    final courtIndex = _playersAtPositions.indexWhere(
+      (player) => player.number == playerLeavingNumber,
     );
+    final benchIndex = _benchPlayers.indexWhere(
+      (player) => player.number == playerEnteringNumber,
+    );
+    if (courtIndex < 0 || benchIndex < 0) return;
+    final playerLeaving = _playersAtPositions[courtIndex];
+    final playerEntering = _benchPlayers[benchIndex];
+
+    setState(() {
+      _isApplying = true;
+      _swappingOutNumber = playerLeaving.number;
+      _swappingInNumber = playerEntering.number;
+      _playersAtPositions[courtIndex] = playerEntering;
+      _benchPlayers.removeAt(benchIndex);
+      _benchPlayers.add(playerLeaving);
+      _playerLeavingNumber = playerEntering.number;
+      _playerEnteringNumber = playerLeaving.number;
+    });
+    Future<void>.delayed(const Duration(milliseconds: 560), () {
+      if (!mounted) return;
+      Navigator.of(context).pop(
+        CourtSubstitution(
+          playerLeavingNumber: playerLeaving.number,
+          playerEnteringNumber: playerEntering.number,
+        ),
+      );
+    });
   }
 
   @override
@@ -67,35 +108,79 @@ class _ChangePlayerDialogState extends State<ChangePlayerDialog> {
                 ),
               ),
               const SizedBox(height: 4),
-              const Text(
-                'Choose one player on court and one from the bench.',
-                style: TextStyle(color: KayaColors.muted, fontSize: 10),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 180),
+                child: Text(
+                  _isApplying
+                      ? 'Sending #$_swappingInNumber to court · #$_swappingOutNumber to bench'
+                      : 'Choose one player on court and one from the bench. ${widget.playerChangesUsed}/${widget.maxPlayerChanges} changes used.',
+                  key: ValueKey(_isApplying),
+                  style: const TextStyle(color: KayaColors.muted, fontSize: 10),
+                ),
               ),
               const SizedBox(height: 12),
               Expanded(
                 child: Row(
                   children: [
                     Expanded(
-                      child: _PlayerPickerList(
-                        title: 'ON COURT',
-                        emptyLabel: 'No players on court.',
-                        players: widget.playersAtPositions,
-                        selectedNumber: _playerLeavingNumber,
-                        positionLabel: (index) => 'POS ${index + 1}',
-                        onSelected: (number) =>
-                            setState(() => _playerLeavingNumber = number),
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 420),
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        transitionBuilder: (child, animation) => FadeTransition(
+                          opacity: animation,
+                          child: SlideTransition(
+                            position: Tween<Offset>(
+                              begin: const Offset(0.14, 0),
+                              end: Offset.zero,
+                            ).animate(animation),
+                            child: child,
+                          ),
+                        ),
+                        child: _PlayerPickerList(
+                          key: ValueKey(
+                            'court-${_playersAtPositions.map((player) => player.number).join('-')}',
+                          ),
+                          title: 'ON COURT',
+                          emptyLabel: 'No players on court.',
+                          players: _playersAtPositions,
+                          selectedNumber: _playerLeavingNumber,
+                          positionLabel: (index) => 'POS ${index + 1}',
+                          enabled: !_isApplying,
+                          onSelected: (number) =>
+                              setState(() => _playerLeavingNumber = number),
+                        ),
                       ),
                     ),
                     SizedBox(width: compact ? 8 : 12),
                     Expanded(
-                      child: _PlayerPickerList(
-                        title: 'BENCH',
-                        emptyLabel: 'No bench players.',
-                        players: widget.benchPlayers,
-                        selectedNumber: _playerEnteringNumber,
-                        positionLabel: (_) => 'RESERVE',
-                        onSelected: (number) =>
-                            setState(() => _playerEnteringNumber = number),
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 420),
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        transitionBuilder: (child, animation) => FadeTransition(
+                          opacity: animation,
+                          child: SlideTransition(
+                            position: Tween<Offset>(
+                              begin: const Offset(-0.14, 0),
+                              end: Offset.zero,
+                            ).animate(animation),
+                            child: child,
+                          ),
+                        ),
+                        child: _PlayerPickerList(
+                          key: ValueKey(
+                            'bench-${_benchPlayers.map((player) => player.number).join('-')}',
+                          ),
+                          title: 'BENCH',
+                          emptyLabel: 'No bench players.',
+                          players: _benchPlayers,
+                          selectedNumber: _playerEnteringNumber,
+                          positionLabel: (_) => 'RESERVE',
+                          enabled: !_isApplying,
+                          onSelected: (number) =>
+                              setState(() => _playerEnteringNumber = number),
+                        ),
                       ),
                     ),
                   ],
@@ -106,19 +191,22 @@ class _ChangePlayerDialogState extends State<ChangePlayerDialog> {
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
+                    onPressed: _isApplying
+                        ? null
+                        : () => Navigator.of(context).pop(),
                     child: const Text('CANCEL'),
                   ),
                   const SizedBox(width: 8),
                   FilledButton.icon(
                     key: const ValueKey('confirm-player-change'),
                     onPressed:
-                        _playerLeavingNumber != null &&
+                        !_isApplying &&
+                            _playerLeavingNumber != null &&
                             _playerEnteringNumber != null
                         ? _confirm
                         : null,
                     icon: const Icon(Icons.swap_horiz_rounded),
-                    label: const Text('CHANGE'),
+                    label: Text(_isApplying ? 'CHANGING…' : 'CHANGE'),
                   ),
                 ],
               ),
@@ -137,7 +225,9 @@ class _PlayerPickerList extends StatelessWidget {
     required this.players,
     required this.selectedNumber,
     required this.positionLabel,
+    required this.enabled,
     required this.onSelected,
+    super.key,
   });
 
   final String title;
@@ -145,6 +235,7 @@ class _PlayerPickerList extends StatelessWidget {
   final List<CourtPlayer> players;
   final int? selectedNumber;
   final String Function(int index) positionLabel;
+  final bool enabled;
   final ValueChanged<int> onSelected;
 
   @override
@@ -198,7 +289,9 @@ class _PlayerPickerList extends StatelessWidget {
                           key: ValueKey(
                             '${title.toLowerCase()}-player-${player.number}',
                           ),
-                          onTap: () => onSelected(player.number),
+                          onTap: enabled
+                              ? () => onSelected(player.number)
+                              : null,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 8,

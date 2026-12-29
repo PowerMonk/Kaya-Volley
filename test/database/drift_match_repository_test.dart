@@ -12,6 +12,7 @@ import 'package:kaya_volley/features/live_match/data/match_repository.dart';
 import 'package:kaya_volley/features/live_match/domain/live_match.dart';
 import 'package:kaya_volley/features/live_match/domain/match_state.dart';
 import 'package:kaya_volley/features/live_match/models/point_heatmap.dart';
+import 'package:kaya_volley/features/live_match/models/match_settings.dart';
 import 'package:path/path.dart' as p;
 
 import 'legacy_database.dart';
@@ -137,6 +138,52 @@ void main() {
               FROM saved_match_players
             ''');
               rawDb.execute('DROP TABLE saved_match_players');
+              rawDb.execute('''
+              CREATE TEMP TABLE saved_matches AS
+              SELECT id, name, status, created_at, started_at, completed_at,
+                     archived_at, regular_set_points, deciding_set_points,
+                     win_by_two, match_wins_required, max_extra_points, initial_kaya_sets,
+                     initial_rival_sets
+              FROM matches
+            ''');
+              rawDb.execute('DROP TABLE matches');
+              rawDb.execute('''
+              CREATE TABLE matches (
+                id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                status TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                started_at INTEGER,
+                completed_at INTEGER,
+                archived_at INTEGER,
+                regular_set_points INTEGER NOT NULL DEFAULT 25,
+                deciding_set_points INTEGER NOT NULL DEFAULT 15,
+                win_by_two INTEGER NOT NULL DEFAULT 1,
+                match_wins_required INTEGER NOT NULL DEFAULT 3,
+                max_extra_points INTEGER,
+                initial_kaya_sets INTEGER NOT NULL DEFAULT 0,
+                initial_rival_sets INTEGER NOT NULL DEFAULT 0,
+                CHECK (status IN ('in_progress', 'completed', 'archived')),
+                CHECK (match_wins_required >= 1),
+                CHECK (initial_kaya_sets >= 0 AND initial_rival_sets >= 0),
+                CHECK (regular_set_points > 0 AND deciding_set_points > 0),
+                CHECK (max_extra_points IS NULL OR max_extra_points >= 0)
+              )
+            ''');
+              rawDb.execute('''
+              INSERT INTO matches (
+                id, name, status, created_at, started_at, completed_at,
+                archived_at, regular_set_points, deciding_set_points,
+                win_by_two, match_wins_required, max_extra_points, initial_kaya_sets,
+                initial_rival_sets
+              )
+              SELECT id, name, status, created_at, started_at, completed_at,
+                     archived_at, regular_set_points, deciding_set_points,
+                     win_by_two, match_wins_required, max_extra_points, initial_kaya_sets,
+                     initial_rival_sets
+              FROM saved_matches
+            ''');
+              rawDb.execute('DROP TABLE saved_matches');
               rawDb.execute('PRAGMA user_version = 2');
             },
           ),
@@ -161,6 +208,8 @@ void main() {
 
       expect(reserved, hasLength(6));
       expect(migrated, hasLength(6));
+      final loadedMatch = (await matches.loadMatch(matchId))!;
+      expect(loadedMatch.snapshot.state.settings.maxPlayerChanges, 6);
       expect(
         migratedKayaPlayers.map((player) => player.startingPosition).toSet(),
         {1, 2, 3, 4, 5, 6},
@@ -533,6 +582,49 @@ void main() {
             ))
             .getSingle();
     expect(secondLeavingRow.startingPosition, isNull);
+  });
+
+  test('player-change limit persists and resets when a set starts', () async {
+    final engine = MatchEngine();
+    final initial = engine.state;
+    const reserve = CourtPlayer(number: 21, name: 'Morgan Bench', role: 'MB');
+    engine.updateConfiguration(
+      settings: const MatchSettings(maxPlayerChanges: 1),
+      roster: [...initial.roster, reserve],
+      startingLineup: initial.startingLineup,
+    );
+    final matchId = await matches.createMatch(
+      _draft(name: 'One change limit', snapshot: engine.snapshot()),
+    );
+    final active = MatchEngine()
+      ..restore((await matches.loadMatch(matchId))!.snapshot);
+    final outgoing = active.state.playersAtPositions.first;
+
+    expect(
+      active.substitutePlayer(
+        playerOnCourtNumber: outgoing.number,
+        substituteNumber: reserve.number,
+      ),
+      isTrue,
+    );
+    expect(active.state.playerChangesUsed, 1);
+    expect(
+      active.substitutePlayer(
+        playerOnCourtNumber: reserve.number,
+        substituteNumber: outgoing.number,
+      ),
+      isFalse,
+    );
+    await matches.saveSnapshot(matchId, active.snapshot());
+
+    final reopened = (await matches.loadMatch(matchId))!;
+    expect(reopened.snapshot.state.settings.maxPlayerChanges, 1);
+    expect(reopened.snapshot.state.playerChangesUsed, 1);
+    final setCompleteState = reopened.snapshot.state.copy()
+      ..completedSetWinner = MatchTeam.kaya;
+    final nextSet = MatchEngine(initialState: setCompleteState);
+    expect(nextSet.startNextSet(MatchTeam.rival, CourtEnd.right), isTrue);
+    expect(nextSet.state.playerChangesUsed, 0);
   });
 
   test('event and undo history survive database close and reopen', () async {

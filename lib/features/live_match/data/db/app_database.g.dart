@@ -1208,6 +1208,18 @@ class $MatchesTable extends Matches with TableInfo<$MatchesTable, DbMatch> {
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _maxPlayerChangesMeta = const VerificationMeta(
+    'maxPlayerChanges',
+  );
+  @override
+  late final GeneratedColumn<int> maxPlayerChanges = GeneratedColumn<int>(
+    'max_player_changes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(6),
+  );
   static const VerificationMeta _initialKayaSetsMeta = const VerificationMeta(
     'initialKayaSets',
   );
@@ -1246,6 +1258,7 @@ class $MatchesTable extends Matches with TableInfo<$MatchesTable, DbMatch> {
     winByTwo,
     matchWinsRequired,
     maxExtraPoints,
+    maxPlayerChanges,
     initialKayaSets,
     initialRivalSets,
   ];
@@ -1351,6 +1364,15 @@ class $MatchesTable extends Matches with TableInfo<$MatchesTable, DbMatch> {
         ),
       );
     }
+    if (data.containsKey('max_player_changes')) {
+      context.handle(
+        _maxPlayerChangesMeta,
+        maxPlayerChanges.isAcceptableOrUnknown(
+          data['max_player_changes']!,
+          _maxPlayerChangesMeta,
+        ),
+      );
+    }
     if (data.containsKey('initial_kaya_sets')) {
       context.handle(
         _initialKayaSetsMeta,
@@ -1426,6 +1448,10 @@ class $MatchesTable extends Matches with TableInfo<$MatchesTable, DbMatch> {
         DriftSqlType.int,
         data['${effectivePrefix}max_extra_points'],
       ),
+      maxPlayerChanges: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}max_player_changes'],
+      )!,
       initialKayaSets: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}initial_kaya_sets'],
@@ -1456,6 +1482,7 @@ class DbMatch extends DataClass implements Insertable<DbMatch> {
   final bool winByTwo;
   final int matchWinsRequired;
   final int? maxExtraPoints;
+  final int maxPlayerChanges;
   final int initialKayaSets;
   final int initialRivalSets;
   const DbMatch({
@@ -1471,6 +1498,7 @@ class DbMatch extends DataClass implements Insertable<DbMatch> {
     required this.winByTwo,
     required this.matchWinsRequired,
     this.maxExtraPoints,
+    required this.maxPlayerChanges,
     required this.initialKayaSets,
     required this.initialRivalSets,
   });
@@ -1497,6 +1525,7 @@ class DbMatch extends DataClass implements Insertable<DbMatch> {
     if (!nullToAbsent || maxExtraPoints != null) {
       map['max_extra_points'] = Variable<int>(maxExtraPoints);
     }
+    map['max_player_changes'] = Variable<int>(maxPlayerChanges);
     map['initial_kaya_sets'] = Variable<int>(initialKayaSets);
     map['initial_rival_sets'] = Variable<int>(initialRivalSets);
     return map;
@@ -1524,6 +1553,7 @@ class DbMatch extends DataClass implements Insertable<DbMatch> {
       maxExtraPoints: maxExtraPoints == null && nullToAbsent
           ? const Value.absent()
           : Value(maxExtraPoints),
+      maxPlayerChanges: Value(maxPlayerChanges),
       initialKayaSets: Value(initialKayaSets),
       initialRivalSets: Value(initialRivalSets),
     );
@@ -1547,6 +1577,7 @@ class DbMatch extends DataClass implements Insertable<DbMatch> {
       winByTwo: serializer.fromJson<bool>(json['winByTwo']),
       matchWinsRequired: serializer.fromJson<int>(json['matchWinsRequired']),
       maxExtraPoints: serializer.fromJson<int?>(json['maxExtraPoints']),
+      maxPlayerChanges: serializer.fromJson<int>(json['maxPlayerChanges']),
       initialKayaSets: serializer.fromJson<int>(json['initialKayaSets']),
       initialRivalSets: serializer.fromJson<int>(json['initialRivalSets']),
     );
@@ -1567,6 +1598,7 @@ class DbMatch extends DataClass implements Insertable<DbMatch> {
       'winByTwo': serializer.toJson<bool>(winByTwo),
       'matchWinsRequired': serializer.toJson<int>(matchWinsRequired),
       'maxExtraPoints': serializer.toJson<int?>(maxExtraPoints),
+      'maxPlayerChanges': serializer.toJson<int>(maxPlayerChanges),
       'initialKayaSets': serializer.toJson<int>(initialKayaSets),
       'initialRivalSets': serializer.toJson<int>(initialRivalSets),
     };
@@ -1585,6 +1617,7 @@ class DbMatch extends DataClass implements Insertable<DbMatch> {
     bool? winByTwo,
     int? matchWinsRequired,
     Value<int?> maxExtraPoints = const Value.absent(),
+    int? maxPlayerChanges,
     int? initialKayaSets,
     int? initialRivalSets,
   }) => DbMatch(
@@ -1602,6 +1635,7 @@ class DbMatch extends DataClass implements Insertable<DbMatch> {
     maxExtraPoints: maxExtraPoints.present
         ? maxExtraPoints.value
         : this.maxExtraPoints,
+    maxPlayerChanges: maxPlayerChanges ?? this.maxPlayerChanges,
     initialKayaSets: initialKayaSets ?? this.initialKayaSets,
     initialRivalSets: initialRivalSets ?? this.initialRivalSets,
   );
@@ -1631,6 +1665,9 @@ class DbMatch extends DataClass implements Insertable<DbMatch> {
       maxExtraPoints: data.maxExtraPoints.present
           ? data.maxExtraPoints.value
           : this.maxExtraPoints,
+      maxPlayerChanges: data.maxPlayerChanges.present
+          ? data.maxPlayerChanges.value
+          : this.maxPlayerChanges,
       initialKayaSets: data.initialKayaSets.present
           ? data.initialKayaSets.value
           : this.initialKayaSets,
@@ -1655,6 +1692,7 @@ class DbMatch extends DataClass implements Insertable<DbMatch> {
           ..write('winByTwo: $winByTwo, ')
           ..write('matchWinsRequired: $matchWinsRequired, ')
           ..write('maxExtraPoints: $maxExtraPoints, ')
+          ..write('maxPlayerChanges: $maxPlayerChanges, ')
           ..write('initialKayaSets: $initialKayaSets, ')
           ..write('initialRivalSets: $initialRivalSets')
           ..write(')'))
@@ -1675,6 +1713,7 @@ class DbMatch extends DataClass implements Insertable<DbMatch> {
     winByTwo,
     matchWinsRequired,
     maxExtraPoints,
+    maxPlayerChanges,
     initialKayaSets,
     initialRivalSets,
   );
@@ -1694,6 +1733,7 @@ class DbMatch extends DataClass implements Insertable<DbMatch> {
           other.winByTwo == this.winByTwo &&
           other.matchWinsRequired == this.matchWinsRequired &&
           other.maxExtraPoints == this.maxExtraPoints &&
+          other.maxPlayerChanges == this.maxPlayerChanges &&
           other.initialKayaSets == this.initialKayaSets &&
           other.initialRivalSets == this.initialRivalSets);
 }
@@ -1711,6 +1751,7 @@ class MatchesCompanion extends UpdateCompanion<DbMatch> {
   final Value<bool> winByTwo;
   final Value<int> matchWinsRequired;
   final Value<int?> maxExtraPoints;
+  final Value<int> maxPlayerChanges;
   final Value<int> initialKayaSets;
   final Value<int> initialRivalSets;
   const MatchesCompanion({
@@ -1726,6 +1767,7 @@ class MatchesCompanion extends UpdateCompanion<DbMatch> {
     this.winByTwo = const Value.absent(),
     this.matchWinsRequired = const Value.absent(),
     this.maxExtraPoints = const Value.absent(),
+    this.maxPlayerChanges = const Value.absent(),
     this.initialKayaSets = const Value.absent(),
     this.initialRivalSets = const Value.absent(),
   });
@@ -1742,6 +1784,7 @@ class MatchesCompanion extends UpdateCompanion<DbMatch> {
     this.winByTwo = const Value.absent(),
     this.matchWinsRequired = const Value.absent(),
     this.maxExtraPoints = const Value.absent(),
+    this.maxPlayerChanges = const Value.absent(),
     this.initialKayaSets = const Value.absent(),
     this.initialRivalSets = const Value.absent(),
   }) : name = Value(name),
@@ -1760,6 +1803,7 @@ class MatchesCompanion extends UpdateCompanion<DbMatch> {
     Expression<bool>? winByTwo,
     Expression<int>? matchWinsRequired,
     Expression<int>? maxExtraPoints,
+    Expression<int>? maxPlayerChanges,
     Expression<int>? initialKayaSets,
     Expression<int>? initialRivalSets,
   }) {
@@ -1776,6 +1820,7 @@ class MatchesCompanion extends UpdateCompanion<DbMatch> {
       if (winByTwo != null) 'win_by_two': winByTwo,
       if (matchWinsRequired != null) 'match_wins_required': matchWinsRequired,
       if (maxExtraPoints != null) 'max_extra_points': maxExtraPoints,
+      if (maxPlayerChanges != null) 'max_player_changes': maxPlayerChanges,
       if (initialKayaSets != null) 'initial_kaya_sets': initialKayaSets,
       if (initialRivalSets != null) 'initial_rival_sets': initialRivalSets,
     });
@@ -1794,6 +1839,7 @@ class MatchesCompanion extends UpdateCompanion<DbMatch> {
     Value<bool>? winByTwo,
     Value<int>? matchWinsRequired,
     Value<int?>? maxExtraPoints,
+    Value<int>? maxPlayerChanges,
     Value<int>? initialKayaSets,
     Value<int>? initialRivalSets,
   }) {
@@ -1810,6 +1856,7 @@ class MatchesCompanion extends UpdateCompanion<DbMatch> {
       winByTwo: winByTwo ?? this.winByTwo,
       matchWinsRequired: matchWinsRequired ?? this.matchWinsRequired,
       maxExtraPoints: maxExtraPoints ?? this.maxExtraPoints,
+      maxPlayerChanges: maxPlayerChanges ?? this.maxPlayerChanges,
       initialKayaSets: initialKayaSets ?? this.initialKayaSets,
       initialRivalSets: initialRivalSets ?? this.initialRivalSets,
     );
@@ -1854,6 +1901,9 @@ class MatchesCompanion extends UpdateCompanion<DbMatch> {
     if (maxExtraPoints.present) {
       map['max_extra_points'] = Variable<int>(maxExtraPoints.value);
     }
+    if (maxPlayerChanges.present) {
+      map['max_player_changes'] = Variable<int>(maxPlayerChanges.value);
+    }
     if (initialKayaSets.present) {
       map['initial_kaya_sets'] = Variable<int>(initialKayaSets.value);
     }
@@ -1878,6 +1928,7 @@ class MatchesCompanion extends UpdateCompanion<DbMatch> {
           ..write('winByTwo: $winByTwo, ')
           ..write('matchWinsRequired: $matchWinsRequired, ')
           ..write('maxExtraPoints: $maxExtraPoints, ')
+          ..write('maxPlayerChanges: $maxPlayerChanges, ')
           ..write('initialKayaSets: $initialKayaSets, ')
           ..write('initialRivalSets: $initialRivalSets')
           ..write(')'))
@@ -8318,6 +8369,7 @@ typedef $$MatchesTableCreateCompanionBuilder = MatchesCompanion Function({
   Value<bool> winByTwo,
   Value<int> matchWinsRequired,
   Value<int?> maxExtraPoints,
+  Value<int> maxPlayerChanges,
   Value<int> initialKayaSets,
   Value<int> initialRivalSets,
 });
@@ -8334,6 +8386,7 @@ typedef $$MatchesTableUpdateCompanionBuilder = MatchesCompanion Function({
   Value<bool> winByTwo,
   Value<int> matchWinsRequired,
   Value<int?> maxExtraPoints,
+  Value<int> maxPlayerChanges,
   Value<int> initialKayaSets,
   Value<int> initialRivalSets,
 });
@@ -8489,6 +8542,11 @@ class $$MatchesTableFilterComposer
 
   ColumnFilters<int> get maxExtraPoints => $composableBuilder(
     column: $table.maxExtraPoints,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get maxPlayerChanges => $composableBuilder(
+    column: $table.maxPlayerChanges,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -8672,6 +8730,11 @@ class $$MatchesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get maxPlayerChanges => $composableBuilder(
+    column: $table.maxPlayerChanges,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get initialKayaSets => $composableBuilder(
     column: $table.initialKayaSets,
     builder: (column) => ColumnOrderings(column),
@@ -8737,6 +8800,11 @@ class $$MatchesTableAnnotationComposer
 
   GeneratedColumn<int> get maxExtraPoints => $composableBuilder(
     column: $table.maxExtraPoints,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get maxPlayerChanges => $composableBuilder(
+    column: $table.maxPlayerChanges,
     builder: (column) => column,
   );
 
@@ -8897,6 +8965,7 @@ class $$MatchesTableTableManager
                 Value<bool> winByTwo = const Value.absent(),
                 Value<int> matchWinsRequired = const Value.absent(),
                 Value<int?> maxExtraPoints = const Value.absent(),
+                Value<int> maxPlayerChanges = const Value.absent(),
                 Value<int> initialKayaSets = const Value.absent(),
                 Value<int> initialRivalSets = const Value.absent(),
               }) => MatchesCompanion(
@@ -8912,6 +8981,7 @@ class $$MatchesTableTableManager
                 winByTwo: winByTwo,
                 matchWinsRequired: matchWinsRequired,
                 maxExtraPoints: maxExtraPoints,
+                maxPlayerChanges: maxPlayerChanges,
                 initialKayaSets: initialKayaSets,
                 initialRivalSets: initialRivalSets,
               ),
@@ -8929,6 +8999,7 @@ class $$MatchesTableTableManager
                 Value<bool> winByTwo = const Value.absent(),
                 Value<int> matchWinsRequired = const Value.absent(),
                 Value<int?> maxExtraPoints = const Value.absent(),
+                Value<int> maxPlayerChanges = const Value.absent(),
                 Value<int> initialKayaSets = const Value.absent(),
                 Value<int> initialRivalSets = const Value.absent(),
               }) => MatchesCompanion.insert(
@@ -8944,6 +9015,7 @@ class $$MatchesTableTableManager
                 winByTwo: winByTwo,
                 matchWinsRequired: matchWinsRequired,
                 maxExtraPoints: maxExtraPoints,
+                maxPlayerChanges: maxPlayerChanges,
                 initialKayaSets: initialKayaSets,
                 initialRivalSets: initialRivalSets,
               ),
