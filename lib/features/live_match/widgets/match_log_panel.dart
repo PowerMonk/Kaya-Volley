@@ -8,12 +8,16 @@ class MatchLogPanel extends StatelessWidget {
   const MatchLogPanel({
     required this.entries,
     required this.undoneEventIds,
+    required this.players,
+    required this.onEventTap,
     required this.compact,
     super.key,
   });
 
   final List<MatchLogEntry> entries;
   final Set<int> undoneEventIds;
+  final List<CourtPlayer> players;
+  final ValueChanged<MatchEvent> onEventTap;
   final bool compact;
 
   @override
@@ -96,6 +100,8 @@ class MatchLogPanel extends StatelessWidget {
                       entry: newestFirst[index],
                       entriesById: eventsById,
                       undoneEventIds: undoneEventIds,
+                      players: players,
+                      onEventTap: onEventTap,
                       compact: compact,
                     ),
                   ),
@@ -111,12 +117,16 @@ class _MatchLogRow extends StatelessWidget {
     required this.entry,
     required this.entriesById,
     required this.undoneEventIds,
+    required this.players,
+    required this.onEventTap,
     required this.compact,
   });
 
   final MatchLogEntry entry;
   final Map<int, MatchEvent> entriesById;
   final Set<int> undoneEventIds;
+  final List<CourtPlayer> players;
+  final ValueChanged<MatchEvent> onEventTap;
   final bool compact;
 
   @override
@@ -135,77 +145,86 @@ class _MatchLogRow extends StatelessWidget {
 
     return Opacity(
       opacity: isUndone ? 0.55 : 1,
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: compact ? 5 : 8),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 25,
-              height: 25,
-              decoration: BoxDecoration(
-                color: accent.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(icon, size: 14, color: accent),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    isUndo
-                        ? _undoDescription(entry, entriesById)
-                        : _eventHeadline(event!),
-                    maxLines: compact ? 1 : 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: KayaColors.ink,
-                      fontSize: compact ? 9 : 11,
-                      fontWeight: FontWeight.w800,
-                      decoration: isUndone ? TextDecoration.lineThrough : null,
-                    ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: event == null ? null : () => onEventTap(event),
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: compact ? 5 : 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 25,
+                  height: 25,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
                   ),
-                  if (event != null)
+                  child: Icon(icon, size: 14, color: accent),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isUndo
+                            ? _undoDescription(entry, entriesById)
+                            : _eventHeadline(event!),
+                        maxLines: compact ? 1 : 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: KayaColors.ink,
+                          fontSize: compact ? 9 : 11,
+                          fontWeight: FontWeight.w800,
+                          decoration: isUndone
+                              ? TextDecoration.lineThrough
+                              : null,
+                        ),
+                      ),
+                      if (event != null)
+                        Text(
+                          _eventDetails(event, players),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: KayaColors.muted,
+                            fontSize: 8,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
                     Text(
-                      _eventDetails(event),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      _timeLabel(event?.recordedAt ?? entry.recordedAt!),
                       style: const TextStyle(
                         color: KayaColors.muted,
                         fontSize: 8,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  _timeLabel(event?.recordedAt ?? entry.recordedAt!),
-                  style: const TextStyle(
-                    color: KayaColors.muted,
-                    fontSize: 8,
-                    fontWeight: FontWeight.w700,
-                  ),
+                    if (isUndone)
+                      const Text(
+                        'UNDONE',
+                        style: TextStyle(
+                          color: KayaColors.orange,
+                          fontSize: 7,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.35,
+                        ),
+                      ),
+                  ],
                 ),
-                if (isUndone)
-                  const Text(
-                    'UNDONE',
-                    style: TextStyle(
-                      color: KayaColors.orange,
-                      fontSize: 7,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 0.35,
-                    ),
-                  ),
               ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -221,14 +240,17 @@ String _eventHeadline(MatchEvent event) {
   return '$team · ${event.type.label}';
 }
 
-String _eventDetails(MatchEvent event) {
+String _eventDetails(MatchEvent event, List<CourtPlayer> players) {
   final location = event.courtLocation;
   final side = location == null
       ? 'No court location'
       : 'on ${location.team == MatchTeam.kaya ? 'Kaya' : 'Rival'} court';
-  final player = playerNameForNumber(event.playerNumber);
+  final player = playerNameForNumber(event.playerNumber, players: players);
   final actor = player == null ? '' : ' · $player #${event.playerNumber}';
-  return 'Set ${event.setNumber} · Rally ${event.rallyNumber} · $side$actor';
+  final score = event.kayaPointsAfter == null || event.rivalPointsAfter == null
+      ? 'score unavailable'
+      : 'score ${event.kayaPointsAfter}–${event.rivalPointsAfter}';
+  return 'Set ${event.setNumber} · Rally ${event.rallyNumber} · $score · $side$actor';
 }
 
 String _undoDescription(MatchLogEntry entry, Map<int, MatchEvent> eventsById) {

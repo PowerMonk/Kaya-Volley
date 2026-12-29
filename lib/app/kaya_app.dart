@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../features/live_match/data/match_repository.dart';
 import '../features/live_match/live_match_screen.dart';
 import 'kaya_theme.dart';
 
 class KayaApp extends StatelessWidget {
-  const KayaApp({super.key});
+  const KayaApp({required this.matchRepository, super.key});
+
+  final MatchRepository matchRepository;
 
   @override
   Widget build(BuildContext context) {
@@ -12,7 +15,7 @@ class KayaApp extends StatelessWidget {
       title: 'Kaya Volley',
       debugShowCheckedModeBanner: false,
       theme: KayaTheme.light(),
-      home: const LiveMatchScreen(),
+      home: LiveMatchScreen(repository: matchRepository),
     );
   }
 }

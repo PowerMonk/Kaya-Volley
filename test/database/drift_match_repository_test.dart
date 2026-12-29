@@ -1,0 +1,592 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:drift/drift.dart' hide isNull;
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kaya_volley/features/live_match/application/match_engine.dart';
+import 'package:kaya_volley/features/live_match/data/db/app_database.dart';
+import 'package:kaya_volley/features/live_match/data/drift_match_repository.dart';
+import 'package:kaya_volley/features/live_match/data/drift_team_repository.dart';
+import 'package:kaya_volley/features/live_match/data/match_repository.dart';
+import 'package:kaya_volley/features/live_match/domain/live_match.dart';
+import 'package:kaya_volley/features/live_match/domain/match_state.dart';
+import 'package:kaya_volley/features/live_match/models/point_heatmap.dart';
+import 'package:path/path.dart' as p;
+
+import 'legacy_database.dart';
+
+void main() {
+  late AppDatabase database;
+  late DriftMatchRepository matches;
+  late DriftTeamRepository teams;
+  Directory? temporaryDirectory;
+
+  setUp(() {
+    database = AppDatabase(
+      executor: DatabaseConnection(
+        NativeDatabase.memory(),
+        closeStreamsSynchronously: true,
+      ),
+    );
+    matches = DriftMatchRepository(database);
+    teams = DriftTeamRepository(database);
+  });
+
+  tearDown(() async {
+    await database.close();
+    final directory = temporaryDirectory;
+    if (directory != null && await directory.exists()) {
+      await directory.delete(recursive: true);
+    }
+  });
+
+  test('creates a relational schema and enables foreign keys', () async {
+    await database.select(database.matches).get();
+    final foreignKeys = await database
+        .customSelect('PRAGMA foreign_keys')
+        .getSingle();
+    expect(foreignKeys.read<int>('foreign_keys'), 1);
+
+    final tables = await database
+        .customSelect("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .get();
+    final names = tables.map((row) => row.read<String>('name')).toSet();
+    expect(
+      names,
+      containsAll([
+        'teams',
+        'players',
+        'team_players',
+        'matches',
+        'match_teams',
+        'match_players',
+        'match_sets',
+        'rallies',
+        'rally_rotations',
+        'rally_lineup_players',
+        'match_log_entries',
+        'match_events',
+        'match_state_snapshots',
+      ]),
+    );
+    expect(names, isNot(contains('active_match')));
+  });
+
+  test(
+    'imports the legacy JSON row once and preserves its active score',
+    () async {
+      await database.close();
+      temporaryDirectory = await Directory.systemTemp.createTemp(
+        'kaya-drift-migration-',
+      );
+      final file = File(p.join(temporaryDirectory!.path, 'kaya_match.db'));
+      final legacy = LegacyDatabase(
+        DatabaseConnection(
+          NativeDatabase(file),
+          closeStreamsSynchronously: true,
+        ),
+      );
+      final oldSnapshot = MatchEngine().snapshot();
+      await legacy
+          .into(legacy.legacyActiveMatches)
+          .insert(
+            LegacyActiveMatchesCompanion.insert(
+              id: const Value(1),
+              payload: jsonEncode(oldSnapshot.toJson()),
+              updatedAt: '2026-12-27T00:00:00.000Z',
+            ),
+          );
+      await legacy.close();
+
+      database = AppDatabase(
+        executor: DatabaseConnection(
+          NativeDatabase(file),
+          closeStreamsSynchronously: true,
+        ),
+      );
+      matches = DriftMatchRepository(database);
+      final imported = (await matches.loadActive())!;
+
+      expect(imported.summary.kayaPoints, 12);
+      expect(imported.summary.rivalPoints, 10);
+      expect(imported.snapshot.state.logEntries, hasLength(3));
+      expect(await database.select(database.matchEvents).get(), hasLength(3));
+      final importedSet = await (database.select(
+        database.matchSets,
+      )..where((set) => set.matchId.equals(imported.summary.id))).getSingle();
+      expect(importedSet.historyScope, 'imported_partial');
+      expect(importedSet.trackingStartKayaPoints, isNull);
+      expect(importedSet.trackingStartRivalPoints, isNull);
+      expect(
+        await database
+            .customSelect(
+              "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'active_match'",
+            )
+            .get(),
+        isEmpty,
+      );
+    },
+  );
+
+  test(
+    'roster changes do not mutate match-time participant snapshots',
+    () async {
+      final trackedTeamId = await teams.createTeam('North Club');
+      final rivalTeamId = await teams.createTeam('South Club');
+      final canonicalPlayerId = await teams.createPlayer('Alex Original');
+      await teams.addPlayerToTeam(
+        teamId: trackedTeamId,
+        playerId: canonicalPlayerId,
+        jerseyNumber: 4,
+        role: 'OH',
+      );
+
+      final draft = _draft(
+        name: 'Roster snapshot test',
+        trackedTeamId: trackedTeamId,
+        rivalTeamId: rivalTeamId,
+        trackedTeamName: 'North Club',
+        rivalTeamName: 'South Club',
+        trackedPlayers: [
+          MatchPlayerDraft(
+            player: const CourtPlayer(
+              number: 4,
+              name: 'Alex Original',
+              role: 'OH',
+            ),
+            canonicalPlayerId: canonicalPlayerId,
+          ),
+        ],
+      );
+      final matchId = await matches.createMatch(draft);
+
+      await teams.renameTeam(trackedTeamId, 'North Club Renamed');
+      await teams.renamePlayer(canonicalPlayerId, 'Alex Updated');
+      await teams.movePlayer(
+        playerId: canonicalPlayerId,
+        fromTeamId: trackedTeamId,
+        toTeamId: rivalTeamId,
+        jerseyNumber: 12,
+        role: 'S',
+      );
+
+      final matchTeam =
+          await (database.select(database.matchTeams)..where(
+                (row) => row.matchId.equals(matchId) & row.side.equals('kaya'),
+              ))
+              .getSingle();
+      final matchPlayer =
+          await (database.select(database.matchPlayers)..where(
+                (row) =>
+                    row.matchTeamId.equals(matchTeam.id) &
+                    row.jerseyNumberSnapshot.equals(4),
+              ))
+              .getSingle();
+
+      expect(matchTeam.nameSnapshot, 'North Club');
+      expect(matchPlayer.nameSnapshot, 'Alex Original');
+      expect(matchPlayer.jerseyNumberSnapshot, 4);
+      expect(matchPlayer.roleSnapshot, 'OH');
+      expect(matchPlayer.playerId, canonicalPlayerId);
+      expect(
+        (await teams.listPlayers(trackedTeamId))
+            .any((player) => player.playerId == canonicalPlayerId),
+        isFalse,
+      );
+      expect(
+        (await teams.listPlayers(rivalTeamId)).single.name,
+        'Alex Updated',
+      );
+
+      await teams.archiveTeam(trackedTeamId);
+      expect(
+        (await teams.listTeams(includeArchived: true))
+            .singleWhere((team) => team.id == trackedTeamId)
+            .archived,
+        isTrue,
+      );
+      await (database.delete(
+        database.teams,
+      )..where((team) => team.id.equals(trackedTeamId))).go();
+      await (database.delete(
+        database.players,
+      )..where((player) => player.id.equals(canonicalPlayerId))).go();
+      final retainedTeamSnapshot = await (database.select(
+        database.matchTeams,
+      )..where((row) => row.id.equals(matchTeam.id))).getSingle();
+      final retainedPlayerSnapshot = await (database.select(
+        database.matchPlayers,
+      )..where((row) => row.id.equals(matchPlayer.id))).getSingle();
+      expect(retainedTeamSnapshot.nameSnapshot, 'North Club');
+      expect(retainedTeamSnapshot.teamId, isNull);
+      expect(retainedPlayerSnapshot.nameSnapshot, 'Alex Original');
+      expect(retainedPlayerSnapshot.jerseyNumberSnapshot, 4);
+      expect(retainedPlayerSnapshot.playerId, isNull);
+    },
+  );
+
+  test('deleting a match removes only match-owned rows', () async {
+    final canonicalTeamId = await teams.createTeam('Persistent team');
+    final canonicalPlayerId = await teams.createPlayer('Persistent player');
+    await teams.addPlayerToTeam(
+      teamId: canonicalTeamId,
+      playerId: canonicalPlayerId,
+      jerseyNumber: 8,
+      role: 'OH',
+    );
+    final matchId = await matches.createMatch(
+      _draft(
+        name: 'Delete match test',
+        trackedTeamId: canonicalTeamId,
+        trackedTeamName: 'Persistent team',
+        trackedPlayers: [
+          MatchPlayerDraft(
+            player: const CourtPlayer(
+              number: 8,
+              name: 'Persistent player',
+              role: 'OH',
+            ),
+            canonicalPlayerId: canonicalPlayerId,
+          ),
+        ],
+      ),
+    );
+
+    await matches.deleteMatch(matchId);
+
+    expect(await database.select(database.matches).get(), isEmpty);
+    expect(await database.select(database.matchEvents).get(), isEmpty);
+    expect(await database.select(database.matchLogEntries).get(), isEmpty);
+    expect((await teams.listTeams()).single.id, canonicalTeamId);
+    expect(
+      (await teams.listPlayers(canonicalTeamId)).single.playerId,
+      canonicalPlayerId,
+    );
+  });
+
+  test('multiple matches remain listable and completed matches load', () async {
+    final activeId = await matches.createMatch(_draft(name: 'Current match'));
+    final completedState = MatchState.demo()
+      ..kayaSets = 3
+      ..completedSetWinner = MatchTeam.kaya
+      ..matchWinner = MatchTeam.kaya
+      ..completedSets = [
+        const CompletedSetResult(
+          setNumber: 2,
+          kayaPoints: 25,
+          rivalPoints: 20,
+          winner: MatchTeam.kaya,
+          firstServingTeam: MatchTeam.kaya,
+          kayaEnd: CourtEnd.left,
+        ),
+      ];
+    final completedId = await matches.createMatch(
+      _draft(
+        name: 'Completed match',
+        snapshot: MatchEngine(initialState: completedState).snapshot(),
+        initialKayaSets: 2,
+      ),
+    );
+
+    expect((await matches.loadActive())!.summary.id, activeId);
+    final listed = await matches.listMatches();
+    expect(
+      listed.map((match) => match.id),
+      containsAll([activeId, completedId]),
+    );
+    expect(
+      (await matches.loadMatch(completedId))!.snapshot.state.matchWinner,
+      MatchTeam.kaya,
+    );
+  });
+
+  test('event and undo history survive database close and reopen', () async {
+    await database.close();
+    temporaryDirectory = await Directory.systemTemp.createTemp(
+      'kaya-drift-reopen-',
+    );
+    final file = File(p.join(temporaryDirectory!.path, 'kaya_match.db'));
+    database = AppDatabase(
+      executor: DatabaseConnection(
+        NativeDatabase(file),
+        closeStreamsSynchronously: true,
+      ),
+    );
+    matches = DriftMatchRepository(database);
+    final matchId = await matches.createMatch(_draft(name: 'Recovery test'));
+    final session = (await matches.loadMatch(matchId))!;
+    final engine = MatchEngine()..restore(session.snapshot);
+    engine.placeCourtMarker(
+      const CourtLocation(
+        team: MatchTeam.rival,
+        position: CourtCoordinate(0.8, 0.25),
+        teamEndAtCapture: CourtEnd.right,
+      ),
+    );
+    engine.recordEvent(MatchEventType.kill);
+    await matches.saveSnapshot(matchId, engine.snapshot());
+    final recordedEventId = engine.state.events.first.id;
+
+    expect(await database.select(database.matchSets).get(), hasLength(1));
+    expect(await database.select(database.rallies).get(), hasLength(4));
+    expect(await database.select(database.rallyRotations).get(), hasLength(8));
+    expect(await database.select(database.matchEvents).get(), hasLength(4));
+
+    await database.close();
+    database = AppDatabase(
+      executor: DatabaseConnection(
+        NativeDatabase(file),
+        closeStreamsSynchronously: true,
+      ),
+    );
+    matches = DriftMatchRepository(database);
+    final reopened = (await matches.loadMatch(matchId))!;
+    final restoredEngine = MatchEngine()..restore(reopened.snapshot);
+    expect(reopened.snapshot.state.kayaPoints, 13);
+    expect(reopened.snapshot.state.events.first.kayaPointsAfter, 13);
+    expect(
+      reopened.snapshot.state.events.first.courtLocation!.position.x,
+      closeTo(0.8, 0.0001),
+    );
+    expect(restoredEngine.canUndo, isTrue);
+    expect(restoredEngine.undo(), isTrue);
+    expect(restoredEngine.state.kayaPoints, 12);
+    expect(restoredEngine.state.isEventUndone(recordedEventId), isTrue);
+    await matches.saveSnapshot(matchId, restoredEngine.snapshot());
+
+    await database.close();
+    database = AppDatabase(
+      executor: DatabaseConnection(
+        NativeDatabase(file),
+        closeStreamsSynchronously: true,
+      ),
+    );
+    matches = DriftMatchRepository(database);
+    final afterUndo = (await matches.loadMatch(matchId))!;
+    expect(afterUndo.snapshot.state.kayaPoints, 12);
+    expect(afterUndo.snapshot.state.isEventUndone(recordedEventId), isTrue);
+    expect(
+      afterUndo.snapshot.state.events.any(
+        (event) => event.id == recordedEventId,
+      ),
+      isFalse,
+    );
+    expect(
+      afterUndo.snapshot.state.logEntries.last.kind,
+      MatchLogEntryKind.undo,
+    );
+    final heatmap = PointHeatmapStats.fromEvents(
+      events: afterUndo.snapshot.state.events,
+      setNumber: 2,
+      scoringTeam: MatchTeam.kaya,
+    );
+    expect(heatmap.pointEventCount, 2);
+    expect(heatmap.plottedPointCount, 2);
+  });
+
+  test(
+    'invalid court coordinates roll back the complete match transaction',
+    () async {
+      final matchId = await matches.createMatch(
+        _draft(name: 'Constraint test'),
+      );
+      final before = (await matches.loadMatch(matchId))!;
+      final eventCountBefore =
+          await (database.select(database.matchEvents)
+                ..where((event) => event.matchId.equals(matchId)))
+              .get()
+              .then((rows) => rows.length);
+      final logCountBefore =
+          await (database.select(database.matchLogEntries)
+                ..where((entry) => entry.matchId.equals(matchId)))
+              .get()
+              .then((rows) => rows.length);
+      final rallyCountBefore =
+          await (database.select(database.rallies)
+                ..where((rally) => rally.matchId.equals(matchId)))
+              .get()
+              .then((rows) => rows.length);
+      final engine = MatchEngine()..restore(before.snapshot);
+      engine.placeCourtMarker(
+        const CourtLocation(
+          team: MatchTeam.rival,
+          position: CourtCoordinate(1.2, 0.5),
+          teamEndAtCapture: CourtEnd.right,
+        ),
+      );
+      engine.recordEvent(MatchEventType.kill);
+
+      await expectLater(
+        matches.saveSnapshot(matchId, engine.snapshot()),
+        throwsA(anything),
+      );
+
+      final after = (await matches.loadMatch(matchId))!;
+      expect(after.snapshot.state.kayaPoints, before.snapshot.state.kayaPoints);
+      expect(
+        after.snapshot.state.logEntries.length,
+        before.snapshot.state.logEntries.length,
+      );
+      expect(
+        (await (database.select(
+          database.matchEvents,
+        )..where((event) => event.matchId.equals(matchId))).get()).length,
+        eventCountBefore,
+      );
+      expect(
+        await (database.select(database.matchLogEntries)
+              ..where((entry) => entry.matchId.equals(matchId)))
+            .get()
+            .then((rows) => rows.length),
+        logCountBefore,
+      );
+      expect(
+        await (database.select(database.rallies)
+              ..where((rally) => rally.matchId.equals(matchId)))
+            .get()
+            .then((rows) => rows.length),
+        rallyCountBefore,
+      );
+    },
+  );
+
+  test('composite constraints reject cross-team lineup assignments', () async {
+    final trackedTeamId = await teams.createTeam('Kaya');
+    final rivalTeamId = await teams.createTeam('Rival');
+    final playerId = await teams.createPlayer('Sofía');
+    final matchId = await matches.createMatch(
+      _draft(
+        name: 'Lineup constraints',
+        trackedTeamId: trackedTeamId,
+        rivalTeamId: rivalTeamId,
+        trackedPlayers: [
+          MatchPlayerDraft(
+            player: const CourtPlayer(number: 1, name: 'Sofía', role: 'S'),
+            canonicalPlayerId: playerId,
+          ),
+        ],
+      ),
+    );
+    final rivalMatchTeam =
+        await (database.select(database.matchTeams)..where(
+              (team) =>
+                  team.matchId.equals(matchId) & team.side.equals('rival'),
+            ))
+            .getSingle();
+    final kayaMatchPlayer =
+        await (database.select(database.matchPlayers)..where(
+              (player) =>
+                  player.matchId.equals(matchId) &
+                  player.jerseyNumberSnapshot.equals(1),
+            ))
+            .getSingle();
+    final rally =
+        await (database.select(database.rallies)..where(
+              (row) => row.matchId.equals(matchId) & row.rallyNumber.equals(20),
+            ))
+            .getSingle();
+
+    await expectLater(
+      database
+          .into(database.rallyLineupPlayers)
+          .insert(
+            RallyLineupPlayersCompanion.insert(
+              rallyId: rally.id,
+              matchId: matchId,
+              matchTeamId: rivalMatchTeam.id,
+              courtPosition: 6,
+              matchPlayerId: Value(kayaMatchPlayer.id),
+            ),
+          ),
+      throwsA(anything),
+    );
+
+    final kayaMatchTeam =
+        await (database.select(database.matchTeams)..where(
+              (team) => team.matchId.equals(matchId) & team.side.equals('kaya'),
+            ))
+            .getSingle();
+    final existingAssignment =
+        await (database.select(database.rallyLineupPlayers)..where(
+              (row) =>
+                  row.rallyId.equals(rally.id) &
+                  row.matchTeamId.equals(kayaMatchTeam.id) &
+                  row.matchPlayerId.equals(kayaMatchPlayer.id),
+            ))
+            .getSingle();
+    await expectLater(
+      database
+          .into(database.rallyLineupPlayers)
+          .insert(
+            RallyLineupPlayersCompanion.insert(
+              rallyId: rally.id,
+              matchId: matchId,
+              matchTeamId: kayaMatchTeam.id,
+              courtPosition: existingAssignment.courtPosition % 6 + 1,
+              matchPlayerId: Value(kayaMatchPlayer.id),
+            ),
+          ),
+      throwsA(anything),
+    );
+
+    await expectLater(
+      database
+          .into(database.rallyLineupPlayers)
+          .insert(
+            RallyLineupPlayersCompanion.insert(
+              rallyId: rally.id,
+              matchId: matchId,
+              matchTeamId: kayaMatchTeam.id,
+              courtPosition: 7,
+              matchPlayerId: const Value.absent(),
+            ),
+          ),
+      throwsA(anything),
+    );
+  });
+}
+
+NewMatchDraft _draft({
+  required String name,
+  int? trackedTeamId,
+  int? rivalTeamId,
+  String trackedTeamName = 'Kaya',
+  String rivalTeamName = 'Rival',
+  List<MatchPlayerDraft> trackedPlayers = const [],
+  MatchEngineSnapshot? snapshot,
+  int? initialKayaSets,
+  int? initialRivalSets,
+}) {
+  final initial = snapshot ?? MatchEngine().snapshot();
+  return NewMatchDraft(
+    name: name,
+    teams: [
+      MatchTeamDraft(
+        side: MatchTeam.kaya,
+        name: trackedTeamName,
+        canonicalTeamId: trackedTeamId,
+        players: [
+          for (final player in mockStartingLineup)
+            trackedPlayers
+                    .where(
+                      (draftPlayer) =>
+                          draftPlayer.player.number == player.number,
+                    )
+                    .firstOrNull ??
+                MatchPlayerDraft(player: player),
+        ],
+      ),
+      MatchTeamDraft(
+        side: MatchTeam.rival,
+        name: rivalTeamName,
+        canonicalTeamId: rivalTeamId,
+      ),
+    ],
+    initialSnapshot: initial,
+    createdAt: DateTime.utc(2026, 12, 27),
+    initialKayaSets: initialKayaSets ?? initial.state.kayaSets,
+    initialRivalSets: initialRivalSets ?? initial.state.rivalSets,
+    historyScope: 'imported_partial',
+  );
+}
