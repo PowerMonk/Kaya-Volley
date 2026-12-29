@@ -40,6 +40,7 @@ class _MatchSettingsScreenState extends State<MatchSettingsScreen> {
     int? decidingSetPoints,
     bool? winByTwo,
     int? maxExtraPoints,
+    int? maxPlayerChanges,
     bool clearExtraPointLimit = false,
   }) {
     setState(() {
@@ -50,6 +51,7 @@ class _MatchSettingsScreenState extends State<MatchSettingsScreen> {
         maxExtraPoints: clearExtraPointLimit
             ? null
             : maxExtraPoints ?? _settings.maxExtraPoints,
+        maxPlayerChanges: maxPlayerChanges ?? _settings.maxPlayerChanges,
       );
     });
   }
@@ -142,6 +144,10 @@ class _MatchSettingsScreenState extends State<MatchSettingsScreen> {
                     onExtraPointsChanged: (value) =>
                         _update(maxExtraPoints: value),
                   );
+                  final substitutionSettings = _SubstitutionSettingsCard(
+                    maxPlayerChanges: _settings.maxPlayerChanges,
+                    onChanged: (value) => _update(maxPlayerChanges: value),
+                  );
 
                   return SingleChildScrollView(
                     padding: EdgeInsets.fromLTRB(
@@ -167,6 +173,8 @@ class _MatchSettingsScreenState extends State<MatchSettingsScreen> {
                           const SizedBox(height: 12),
                           overtimeSettings,
                         ],
+                        const SizedBox(height: 12),
+                        substitutionSettings,
                         const SizedBox(height: 12),
                         _RulesPreview(settings: _settings),
                         const SizedBox(height: 12),
@@ -331,6 +339,33 @@ class _OvertimeSettingsCard extends StatelessWidget {
   }
 }
 
+class _SubstitutionSettingsCard extends StatelessWidget {
+  const _SubstitutionSettingsCard({
+    required this.maxPlayerChanges,
+    required this.onChanged,
+  });
+
+  final int maxPlayerChanges;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return _SettingsCard(
+      icon: Icons.swap_horiz_rounded,
+      title: 'Player changes per set',
+      subtitle: 'FIVB indoor default: 6. Adjust for your competition rules.',
+      child: _PointStepper(
+        keyPrefix: 'max-player-changes',
+        label: 'Maximum changes',
+        value: maxPlayerChanges,
+        minimum: 0,
+        maximum: 15,
+        onChanged: onChanged,
+      ),
+    );
+  }
+}
+
 class _RulesPreview extends StatelessWidget {
   const _RulesPreview({required this.settings});
 
@@ -372,7 +407,7 @@ class _RulesPreview extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '$summary Deciding set target: ${settings.decidingSetPoints}.',
+                  '$summary Deciding set target: ${settings.decidingSetPoints}. Player-change limit: ${settings.maxPlayerChanges} per set.',
                   style: const TextStyle(
                     color: KayaColors.ink,
                     fontSize: 11,

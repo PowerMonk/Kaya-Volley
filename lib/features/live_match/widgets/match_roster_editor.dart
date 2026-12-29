@@ -253,18 +253,34 @@ class MatchRosterEditorState extends State<MatchRosterEditor> {
             ),
           ],
           const SizedBox(height: 12),
-          _StartingSixCourt(
-            startingNumbers: _startingNumbers,
-            roster: _roster,
-            onPositionTap: _choosePlayerForPosition,
-          ),
-          const SizedBox(height: 10),
-          _RosterList(
-            title: 'BENCH / RESERVES',
-            countLabel: '${bench.length}',
-            players: bench,
-            onAssignToPosition: _choosePositionForPlayer,
-            onRemovePlayer: _removePlayer,
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final lineupCourt = _StartingSixCourt(
+                startingNumbers: _startingNumbers,
+                roster: _roster,
+                onPositionTap: _choosePlayerForPosition,
+              );
+              final benchPanel = _RosterList(
+                title: 'BENCH / RESERVES',
+                countLabel: '${bench.length}',
+                players: bench,
+                onAssignToPosition: _choosePositionForPlayer,
+                onRemovePlayer: _removePlayer,
+              );
+              if (constraints.maxWidth >= 820) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(flex: 5, child: lineupCourt),
+                    const SizedBox(width: 12),
+                    Expanded(flex: 5, child: benchPanel),
+                  ],
+                );
+              }
+              return Column(
+                children: [lineupCourt, const SizedBox(height: 10), benchPanel],
+              );
+            },
           ),
         ],
       ),
@@ -287,12 +303,12 @@ class _StartingSixCourt extends StatelessWidget {
   Widget build(BuildContext context) {
     final playerByNumber = {for (final player in roster) player.number: player};
     const positionPoints = <int, Offset>{
-      1: Offset(0.82, 0.74),
-      2: Offset(0.82, 0.31),
-      3: Offset(0.50, 0.31),
-      4: Offset(0.18, 0.31),
-      5: Offset(0.18, 0.74),
-      6: Offset(0.50, 0.74),
+      1: Offset(0.28, 0.78),
+      2: Offset(0.70, 0.78),
+      3: Offset(0.70, 0.50),
+      4: Offset(0.70, 0.22),
+      5: Offset(0.28, 0.22),
+      6: Offset(0.28, 0.50),
     };
 
     return Container(
@@ -318,16 +334,15 @@ class _StartingSixCourt extends StatelessWidget {
             ),
           ),
           AspectRatio(
-            aspectRatio: 2.25,
+            aspectRatio: 1.02,
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final slotWidth = math.min(
-                  126.0,
-                  math.max(76.0, constraints.maxWidth * 0.28),
-                );
-                final slotHeight = math.min(
-                  48.0,
-                  math.max(40.0, constraints.maxHeight * 0.31),
+                final markerDiameter = math.min(
+                  88.0,
+                  math.min(
+                    constraints.maxWidth * 0.22,
+                    constraints.maxHeight * 0.18,
+                  ),
                 );
                 return Stack(
                   children: [
@@ -339,29 +354,28 @@ class _StartingSixCourt extends StatelessWidget {
                         left:
                             positionPoints[index + 1]!.dx *
                                 constraints.maxWidth -
-                            slotWidth / 2,
+                            markerDiameter / 2,
                         top:
                             positionPoints[index + 1]!.dy *
                                 constraints.maxHeight -
-                            slotHeight / 2,
-                        width: slotWidth,
-                        height: slotHeight,
+                            markerDiameter / 2,
+                        width: markerDiameter,
+                        height: markerDiameter,
                         child: Material(
                           color: KayaColors.surface,
-                          borderRadius: BorderRadius.circular(11),
+                          shape: const CircleBorder(),
+                          elevation: 5,
+                          shadowColor: KayaColors.ink.withValues(alpha: 0.24),
                           child: InkWell(
                             key: ValueKey('starting-position-${index + 1}'),
                             onTap: () => onPositionTap(index),
-                            borderRadius: BorderRadius.circular(11),
+                            customBorder: const CircleBorder(),
                             child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 5,
-                                vertical: 3,
-                              ),
+                              padding: const EdgeInsets.all(5),
                               decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(11),
+                                shape: BoxShape.circle,
                                 border: Border.all(
-                                  color: KayaColors.blue.withValues(alpha: 0.3),
+                                  color: KayaColors.line.withValues(alpha: 0.7),
                                 ),
                               ),
                               child: Column(
@@ -369,20 +383,23 @@ class _StartingSixCourt extends StatelessWidget {
                                 children: [
                                   Text(
                                     'POSITION ${index + 1}',
+                                    maxLines: 1,
                                     style: const TextStyle(
                                       color: KayaColors.blue,
                                       fontSize: 7,
                                       fontWeight: FontWeight.w900,
                                     ),
                                   ),
+                                  const SizedBox(height: 3),
                                   Text(
-                                    '#${playerByNumber[startingNumbers[index]]!.number}  ${playerByNumber[startingNumbers[index]]!.name}',
-                                    maxLines: 1,
+                                    '#${playerByNumber[startingNumbers[index]]!.number} ${playerByNumber[startingNumbers[index]]!.name}',
+                                    maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     textAlign: TextAlign.center,
                                     style: const TextStyle(
                                       color: KayaColors.ink,
                                       fontSize: 8,
+                                      height: 1.1,
                                       fontWeight: FontWeight.w800,
                                     ),
                                   ),
@@ -406,29 +423,95 @@ class _StartingSixCourt extends StatelessWidget {
 class _StartingCourtPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
+    final courtBounds = Rect.fromLTRB(
+      size.width * 0.045,
+      size.height * 0.055,
+      size.width * 0.91,
+      size.height * 0.945,
+    );
     final court = RRect.fromRectAndRadius(
-      Rect.fromLTWH(3, 5, size.width - 6, size.height - 10),
+      courtBounds,
       const Radius.circular(12),
     );
-    canvas.drawRRect(court, Paint()..color = KayaColors.courtWoodLight);
+    canvas.drawRRect(
+      court,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            KayaColors.courtWoodLight,
+            KayaColors.courtWood,
+            KayaColors.courtWoodDark,
+          ],
+        ).createShader(courtBounds),
+    );
     final lines = Paint()
-      ..color = KayaColors.courtLine.withValues(alpha: 0.8)
+      ..color = Colors.white.withValues(alpha: 0.96)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4;
+      ..strokeWidth = 2.2;
     canvas.drawRRect(court, lines);
     canvas.drawLine(
-      Offset(size.width * 0.06, size.height * 0.5),
-      Offset(size.width * 0.94, size.height * 0.5),
+      Offset(courtBounds.center.dx, courtBounds.top),
+      Offset(courtBounds.center.dx, courtBounds.bottom),
       lines,
     );
-    final net = Paint()
-      ..color = KayaColors.ink.withValues(alpha: 0.72)
-      ..strokeWidth = 3;
-    canvas.drawLine(
-      Offset(size.width * 0.06, size.height * 0.12),
-      Offset(size.width * 0.94, size.height * 0.12),
-      net,
+
+    final netWidth = (size.width * 0.026).clamp(10.0, 17.0).toDouble();
+    final netBounds = Rect.fromCenter(
+      center: Offset(size.width * 0.925, courtBounds.center.dy),
+      width: netWidth,
+      height: courtBounds.height,
     );
+    final net = RRect.fromRectAndRadius(
+      netBounds,
+      Radius.circular(netWidth / 2),
+    );
+    canvas.drawRRect(net, Paint()..color = KayaColors.ink);
+
+    final mesh = Paint()
+      ..color = Colors.white.withValues(alpha: 0.82)
+      ..strokeWidth = 0.8;
+    for (var y = netBounds.top + 6; y < netBounds.bottom - 3; y += 8) {
+      canvas.drawLine(
+        Offset(netBounds.left + 2, y),
+        Offset(netBounds.right - 2, y),
+        mesh,
+      );
+    }
+    for (
+      var x = netBounds.left + netWidth / 3;
+      x < netBounds.right;
+      x += netWidth / 3
+    ) {
+      canvas.drawLine(
+        Offset(x, netBounds.top + 2),
+        Offset(x, netBounds.bottom - 2),
+        mesh,
+      );
+    }
+
+    final post = Paint()..color = KayaColors.ink;
+    canvas.drawCircle(Offset(netBounds.center.dx, netBounds.top), 5, post);
+    canvas.drawCircle(Offset(netBounds.center.dx, netBounds.bottom), 5, post);
+
+    final netLabel = TextPainter(
+      text: const TextSpan(
+        text: 'NET',
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: 7,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 1,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    canvas.save();
+    canvas.translate(netBounds.center.dx, netBounds.center.dy);
+    canvas.rotate(math.pi / 2);
+    netLabel.paint(canvas, Offset(-netLabel.width / 2, -netLabel.height / 2));
+    canvas.restore();
   }
 
   @override
@@ -496,14 +579,32 @@ class _RosterList extends StatelessWidget {
               ),
             )
           else
-            for (final player in players) ...[
-              _RosterPlayerCard(
-                player: player,
-                onAssign: () => onAssignToPosition(player),
-                onRemove: () => onRemovePlayer(player.number),
-              ),
-              const SizedBox(height: 6),
-            ],
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final columns = constraints.maxWidth >= 540
+                    ? 3
+                    : constraints.maxWidth >= 360
+                    ? 2
+                    : 1;
+                final itemWidth =
+                    (constraints.maxWidth - (columns - 1) * 6) / columns;
+                return Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final player in players)
+                      SizedBox(
+                        width: itemWidth,
+                        child: _RosterPlayerCard(
+                          player: player,
+                          onAssign: () => onAssignToPosition(player),
+                          onRemove: () => onRemovePlayer(player.number),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
         ],
       ),
     );
@@ -523,39 +624,32 @@ class _RosterPlayerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      key: ValueKey('roster-player-${player.number}'),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      decoration: BoxDecoration(
-        color: KayaColors.surface,
+    return Material(
+      color: KayaColors.surface,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        key: ValueKey('roster-assign-position-${player.number}'),
+        onTap: onAssign,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: KayaColors.line),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 32,
-            height: 32,
-            alignment: Alignment.center,
-            decoration: const BoxDecoration(
-              color: KayaColors.canvas,
-              shape: BoxShape.circle,
-            ),
-            child: Text(
-              '#${player.number}',
-              style: const TextStyle(
-                color: KayaColors.ink,
-                fontSize: 9,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: KayaColors.line),
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
+          child: Row(
+            children: [
+              Text(
+                '#${player.number}',
+                style: const TextStyle(
+                  color: KayaColors.muted,
+                  fontSize: 9,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
                   player.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -565,40 +659,27 @@ class _RosterPlayerCard extends StatelessWidget {
                     fontWeight: FontWeight.w800,
                   ),
                 ),
-                Text(
-                  player.role.isEmpty ? 'Position not set' : player.role,
-                  style: const TextStyle(
-                    color: KayaColors.muted,
-                    fontSize: 8,
-                    fontWeight: FontWeight.w600,
-                  ),
+              ),
+              const Icon(
+                Icons.swap_vert_rounded,
+                color: KayaColors.blue,
+                size: 16,
+              ),
+              IconButton(
+                key: ValueKey('roster-remove-${player.number}'),
+                tooltip: 'Remove ${player.name} from this match roster',
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: 28,
+                  height: 28,
                 ),
-              ],
-            ),
+                onPressed: onRemove,
+                icon: const Icon(Icons.close_rounded, size: 15),
+              ),
+            ],
           ),
-          TextButton.icon(
-            key: ValueKey('roster-assign-position-${player.number}'),
-            onPressed: onAssign,
-            style: TextButton.styleFrom(
-              foregroundColor: KayaColors.blue,
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 5),
-              minimumSize: const Size(56, 30),
-            ),
-            icon: const Icon(Icons.swap_vert_rounded, size: 12),
-            label: const Text(
-              'COURT',
-              style: TextStyle(fontSize: 7, fontWeight: FontWeight.w900),
-            ),
-          ),
-          IconButton(
-            key: ValueKey('roster-remove-${player.number}'),
-            tooltip: 'Remove ${player.name} from this match roster',
-            visualDensity: VisualDensity.compact,
-            onPressed: onRemove,
-            icon: const Icon(Icons.close_rounded, size: 16),
-          ),
-        ],
+        ),
       ),
     );
   }

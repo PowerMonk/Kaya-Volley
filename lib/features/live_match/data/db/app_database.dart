@@ -61,6 +61,7 @@ class Matches extends Table {
   BoolColumn get winByTwo => boolean().withDefault(const Constant(true))();
   IntColumn get matchWinsRequired => integer().withDefault(const Constant(3))();
   IntColumn get maxExtraPoints => integer().nullable()();
+  IntColumn get maxPlayerChanges => integer().withDefault(const Constant(6))();
   IntColumn get initialKayaSets => integer().withDefault(const Constant(0))();
   IntColumn get initialRivalSets => integer().withDefault(const Constant(0))();
 
@@ -71,6 +72,7 @@ class Matches extends Table {
     'CHECK (initial_kaya_sets >= 0 AND initial_rival_sets >= 0)',
     'CHECK (regular_set_points > 0 AND deciding_set_points > 0)',
     'CHECK (max_extra_points IS NULL OR max_extra_points >= 0)',
+    'CHECK (max_player_changes >= 0)',
   ];
 }
 
@@ -378,7 +380,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase({QueryExecutor? executor}) : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -392,6 +394,7 @@ class AppDatabase extends _$AppDatabase {
         return;
       }
       if (from < 3) await _upgradeV2ToV3(migrator);
+      if (from < 4) await _upgradeV3ToV4(migrator);
     },
     beforeOpen: (_) async {
       await customStatement('PRAGMA foreign_keys = ON');
@@ -451,6 +454,10 @@ class AppDatabase extends _$AppDatabase {
       );
     }
     await customStatement('PRAGMA foreign_keys = ON');
+  }
+
+  Future<void> _upgradeV3ToV4(Migrator migrator) async {
+    await migrator.addColumn(matches, matches.maxPlayerChanges);
   }
 
   Future<void> _createIndexes() async {

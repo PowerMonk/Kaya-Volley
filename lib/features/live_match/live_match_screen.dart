@@ -169,20 +169,35 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
   Future<void> _changePlayer() async {
     final substitution = await showDialog<CourtSubstitution>(
       context: context,
+      barrierDismissible: false,
       builder: (context) => ChangePlayerDialog(
         playersAtPositions: List.unmodifiable(_playersAtPositions),
         benchPlayers: List.unmodifiable(_benchPlayers),
+        playerChangesUsed: _state.playerChangesUsed,
+        maxPlayerChanges: _settings.maxPlayerChanges,
       ),
     );
     if (!mounted || substitution == null) return;
     HapticFeedback.selectionClick();
-    setState(
-      () => _engine.substitutePlayer(
+    var changed = false;
+    setState(() {
+      changed = _engine.substitutePlayer(
         playerOnCourtNumber: substitution.playerLeavingNumber,
         substituteNumber: substitution.playerEnteringNumber,
-      ),
-    );
-    _persistMatch();
+      );
+    });
+    if (changed) {
+      _persistMatch();
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'The player-change limit for this set has been reached.',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   void _startNextSet(MatchTeam firstServer, CourtEnd kayaEnd) {
@@ -342,6 +357,9 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                     rotation: _rotation,
                                     rotationTurns: _rotationTurns,
                                     kayaServing: _kayaServing,
+                                    playerChangesUsed: _state.playerChangesUsed,
+                                    maximumPlayerChanges:
+                                        _settings.maxPlayerChanges,
                                     kayaEnd: _kayaEnd,
                                     pendingMarker: _pendingMarker,
                                     selectedPlayerNumber: _selectedPlayerNumber,
@@ -381,6 +399,9 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                   rotation: _rotation,
                                   rotationTurns: _rotationTurns,
                                   kayaServing: _kayaServing,
+                                  playerChangesUsed: _state.playerChangesUsed,
+                                  maximumPlayerChanges:
+                                      _settings.maxPlayerChanges,
                                   kayaEnd: _kayaEnd,
                                   pendingMarker: _pendingMarker,
                                   selectedPlayerNumber: _selectedPlayerNumber,
@@ -419,6 +440,9 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                   rotation: _rotation,
                                   rotationTurns: _rotationTurns,
                                   kayaServing: _kayaServing,
+                                  playerChangesUsed: _state.playerChangesUsed,
+                                  maximumPlayerChanges:
+                                      _settings.maxPlayerChanges,
                                   kayaEnd: _kayaEnd,
                                   pendingMarker: _pendingMarker,
                                   selectedPlayerNumber: _selectedPlayerNumber,
@@ -455,6 +479,9 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                   rotation: _rotation,
                                   rotationTurns: _rotationTurns,
                                   kayaServing: _kayaServing,
+                                  playerChangesUsed: _state.playerChangesUsed,
+                                  maximumPlayerChanges:
+                                      _settings.maxPlayerChanges,
                                   kayaEnd: _kayaEnd,
                                   pendingMarker: _pendingMarker,
                                   selectedPlayerNumber: _selectedPlayerNumber,

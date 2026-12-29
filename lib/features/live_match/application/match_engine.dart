@@ -128,6 +128,7 @@ class MatchEngine {
     _state.rotation = 1;
     _state.rotationTurns = 0;
     _state.rivalRotation = 1;
+    _state.playerChangesUsed = 0;
     _state.playersAtPositions = List.of(_state.startingLineup);
     _state.kayaServing = firstServer == MatchTeam.kaya;
     _state.firstServeTeamInSet = firstServer;
@@ -164,11 +165,15 @@ class MatchEngine {
     _evaluateSetCompletion();
   }
 
-  void substitutePlayer({
+  bool substitutePlayer({
     required int playerOnCourtNumber,
     required int substituteNumber,
   }) {
-    if (_state.completedSetWinner != null || _state.matchWinner != null) return;
+    if (_state.completedSetWinner != null ||
+        _state.matchWinner != null ||
+        _state.playerChangesUsed >= _state.settings.maxPlayerChanges) {
+      return false;
+    }
     final courtIndex = _state.playersAtPositions.indexWhere(
       (player) => player.number == playerOnCourtNumber,
     );
@@ -191,9 +196,11 @@ class MatchEngine {
     final substitute = _state.roster[rosterIndex];
     _state.playersAtPositions[courtIndex] = substitute;
     _state.startingLineup[lineupIndex] = substitute;
+    _state.playerChangesUsed++;
     if (_state.selectedPlayerNumber == playerOnCourtNumber) {
       _state.selectedPlayerNumber = null;
     }
+    return true;
   }
 
   bool undo() {
