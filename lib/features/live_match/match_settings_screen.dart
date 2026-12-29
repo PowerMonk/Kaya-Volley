@@ -1,12 +1,25 @@
 import 'package:flutter/material.dart';
 
 import '../../app/kaya_theme.dart';
+import 'domain/live_match.dart';
 import 'models/match_settings.dart';
+import 'widgets/match_roster_editor.dart';
 
 class MatchSettingsScreen extends StatefulWidget {
-  const MatchSettingsScreen({required this.initialSettings, super.key});
+  const MatchSettingsScreen({
+    required this.initialSettings,
+    required this.initialRoster,
+    required this.initialStartingLineup,
+    required this.currentSetHasEvents,
+    required this.reservedJerseyNumbers,
+    super.key,
+  });
 
   final MatchSettings initialSettings;
+  final List<CourtPlayer> initialRoster;
+  final List<CourtPlayer> initialStartingLineup;
+  final bool currentSetHasEvents;
+  final Set<int> reservedJerseyNumbers;
 
   @override
   State<MatchSettingsScreen> createState() => _MatchSettingsScreenState();
@@ -14,6 +27,7 @@ class MatchSettingsScreen extends StatefulWidget {
 
 class _MatchSettingsScreenState extends State<MatchSettingsScreen> {
   late MatchSettings _settings;
+  final _rosterEditorKey = GlobalKey<MatchRosterEditorState>();
 
   @override
   void initState() {
@@ -38,6 +52,18 @@ class _MatchSettingsScreenState extends State<MatchSettingsScreen> {
             : maxExtraPoints ?? _settings.maxExtraPoints,
       );
     });
+  }
+
+  void _apply() {
+    final selection = _rosterEditorKey.currentState?.validateSelection();
+    if (selection == null) return;
+    Navigator.of(context).pop(
+      MatchSettingsResult(
+        settings: _settings,
+        roster: selection.roster,
+        startingLineup: selection.startingLineup,
+      ),
+    );
   }
 
   @override
@@ -143,6 +169,14 @@ class _MatchSettingsScreenState extends State<MatchSettingsScreen> {
                         ],
                         const SizedBox(height: 12),
                         _RulesPreview(settings: _settings),
+                        const SizedBox(height: 12),
+                        MatchRosterEditor(
+                          key: _rosterEditorKey,
+                          initialRoster: widget.initialRoster,
+                          initialStartingLineup: widget.initialStartingLineup,
+                          currentSetHasEvents: widget.currentSetHasEvents,
+                          reservedJerseyNumbers: widget.reservedJerseyNumbers,
+                        ),
                       ],
                     ),
                   );
@@ -161,7 +195,7 @@ class _MatchSettingsScreenState extends State<MatchSettingsScreen> {
                 height: 48,
                 child: FilledButton.icon(
                   key: const ValueKey('apply-match-settings'),
-                  onPressed: () => Navigator.of(context).pop(_settings),
+                  onPressed: _apply,
                   icon: const Icon(Icons.check_rounded),
                   label: const Text('APPLY MATCH SETTINGS'),
                 ),

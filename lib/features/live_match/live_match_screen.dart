@@ -165,13 +165,45 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
   }
 
   Future<void> _openSettings() async {
-    final updatedSettings = await Navigator.of(context).push<MatchSettings>(
+    final matchId = _matchId;
+    if (matchId == null) return;
+    late final Set<int> reservedJerseyNumbers;
+    try {
+      reservedJerseyNumbers = await _repository.reservedJerseyNumbers(matchId);
+    } catch (error) {
+      debugPrint('Could not load match settings data: $error');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not load match settings. Please try again.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
+    final update = await Navigator.of(context).push<MatchSettingsResult>(
       MaterialPageRoute(
-        builder: (context) => MatchSettingsScreen(initialSettings: _settings),
+        builder: (context) => MatchSettingsScreen(
+          initialSettings: _settings,
+          initialRoster: List.unmodifiable(_state.roster),
+          initialStartingLineup: List.unmodifiable(_state.startingLineup),
+          reservedJerseyNumbers: reservedJerseyNumbers,
+          currentSetHasEvents:
+              _kayaPoints > 0 ||
+              _rivalPoints > 0 ||
+              _events.any((event) => event.setNumber == _setNumber),
+        ),
       ),
     );
-    if (!mounted || updatedSettings == null) return;
-    setState(() => _engine.updateSettings(updatedSettings));
+    if (!mounted || update == null) return;
+    setState(
+      () => _engine.updateConfiguration(
+        settings: update.settings,
+        roster: update.roster,
+        startingLineup: update.startingLineup,
+      ),
+    );
     _persistMatch();
   }
 

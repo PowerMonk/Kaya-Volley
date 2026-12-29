@@ -56,6 +56,18 @@ class DriftMatchRepository implements MatchRepository {
   }
 
   @override
+  Future<Set<int>> reservedJerseyNumbers(int matchId) async {
+    await _ensureLegacyImported();
+    final rows = await (database.select(
+      database.matchPlayers,
+    )..where((player) => player.matchId.equals(matchId))).get();
+    return {
+      for (final player in rows)
+        if (player.jerseyNumberSnapshot != null) player.jerseyNumberSnapshot!,
+    };
+  }
+
+  @override
   Future<int> createMatch(NewMatchDraft draft) async {
     await _ensureLegacyImported();
     _validateDraft(draft);
@@ -72,6 +84,12 @@ class DriftMatchRepository implements MatchRepository {
       if (match == null) throw StateError('Unknown match id $matchId');
 
       final teamIds = await _matchTeamIds(matchId);
+      await _syncTrackedRoster(
+        matchId: matchId,
+        matchTeamId: teamIds[MatchTeam.kaya]!,
+        roster: snapshot.state.roster,
+        startingLineup: snapshot.state.startingLineup,
+      );
       final players = await _matchPlayerIndex(matchId);
       final setIds = await _syncSets(
         matchId: matchId,
@@ -161,8 +179,17 @@ class DriftMatchRepository implements MatchRepository {
 
     for (final team in draft.teams) {
       final matchTeamId = teamIds[team.side]!;
+      final startingPositions = {
+        for (var index = 0; index < state.startingLineup.length; index++)
+          state.startingLineup[index].number: index + 1,
+      };
       for (var index = 0; index < team.players.length; index++) {
         final player = team.players[index];
+        final startingPosition =
+            player.startingPosition ??
+            (team.side == MatchTeam.kaya
+                ? startingPositions[player.player.number]
+                : null);
         await database
             .into(database.matchPlayers)
             .insert(
@@ -174,6 +201,8 @@ class DriftMatchRepository implements MatchRepository {
                 jerseyNumberSnapshot: Value(player.player.number),
                 roleSnapshot: Value(player.player.role),
                 rosterOrder: Value(index),
+                isInRoster: const Value(true),
+                startingPosition: Value(startingPosition),
               ),
             );
       }
@@ -431,6 +460,89 @@ class DriftMatchRepository implements MatchRepository {
     return setIds;
   }
 
+  Future<void> _syncTrackedRoster({
+    required int matchId,
+    required int matchTeamId,
+    required List<CourtPlayer> roster,
+    required List<CourtPlayer> startingLineup,
+  }) async {
+    await (database.update(database.matchPlayers)..where(
+          (player) =>
+              player.matchId.equals(matchId) &
+              player.matchTeamId.equals(matchTeamId),
+        ))
+        .write(const MatchPlayersCompanion(startingPosition: Value(null)));
+    final existing =
+        await (database.select(database.matchPlayers)..where(
+              (player) =>
+                  player.matchId.equals(matchId) &
+                  player.matchTeamId.equals(matchTeamId),
+            ))
+            .get();
+    final existingByNumber = {
+      for (final player in existing)
+        if (player.jerseyNumberSnapshot != null)
+          player.jerseyNumberSnapshot!: player,
+    };
+    final rosterByNumber = {for (final player in roster) player.number: player};
+    final startingPositionByNumber = {
+      for (var index = 0; index < startingLineup.length; index++)
+        startingLineup[index].number: index + 1,
+    };
+
+    for (final oldPlayer in existing) {
+      final number = oldPlayer.jerseyNumberSnapshot;
+      if (number == null) continue;
+      final currentPlayer = rosterByNumber[number];
+      if (currentPlayer == null) {
+        if (oldPlayer.isInRoster || oldPlayer.startingPosition != null) {
+          await (database.update(
+            database.matchPlayers,
+          )..where((player) => player.id.equals(oldPlayer.id))).write(
+            const MatchPlayersCompanion(
+              isInRoster: Value(false),
+              startingPosition: Value(null),
+            ),
+          );
+        }
+        continue;
+      }
+      if (currentPlayer.name != oldPlayer.nameSnapshot) {
+        throw StateError(
+          'A match participant snapshot cannot be renamed after it has been added.',
+        );
+      }
+      await (database.update(
+        database.matchPlayers,
+      )..where((player) => player.id.equals(oldPlayer.id))).write(
+        MatchPlayersCompanion(
+          isInRoster: const Value(true),
+          startingPosition: Value(startingPositionByNumber[number]),
+          rosterOrder: Value(roster.indexOf(currentPlayer)),
+        ),
+      );
+    }
+
+    for (var index = 0; index < roster.length; index++) {
+      final player = roster[index];
+      if (existingByNumber.containsKey(player.number)) continue;
+      await database
+          .into(database.matchPlayers)
+          .insert(
+            MatchPlayersCompanion.insert(
+              matchId: matchId,
+              matchTeamId: matchTeamId,
+              nameSnapshot: player.name,
+              jerseyNumberSnapshot: Value(player.number),
+              roleSnapshot: Value(player.role.isEmpty ? null : player.role),
+              rosterOrder: Value(index),
+              isInRoster: const Value(true),
+              startingPosition: Value(startingPositionByNumber[player.number]),
+            ),
+          );
+    }
+  }
+
   Future<Map<int, int>> _syncLogEntries({
     required int matchId,
     required List<MatchLogEntry> entries,
@@ -673,6 +785,8 @@ class DriftMatchRepository implements MatchRepository {
       ..remove('completedSetWinner')
       ..remove('matchWinner')
       ..remove('playersAtPositions')
+      ..remove('roster')
+      ..remove('startingLineup')
       ..['playerNumbersAtPositions'] = state.playersAtPositions
           .map((player) => player.number)
           .toList(growable: false);
@@ -961,6 +1075,24 @@ class DriftMatchRepository implements MatchRepository {
                 fallbackNumber: number,
               ),
           ];
+    final trackedRosterRows =
+        playerRows
+            .where(
+              (player) =>
+                  player.matchTeamId == trackedTeamId && player.isInRoster,
+            )
+            .toList()
+          ..sort(
+            (first, second) => first.rosterOrder.compareTo(second.rosterOrder),
+          );
+    final startingRows =
+        trackedRosterRows
+            .where((player) => player.startingPosition != null)
+            .toList()
+          ..sort(
+            (first, second) =>
+                first.startingPosition!.compareTo(second.startingPosition!),
+          );
     final currentFirstServer = currentSet.firstServerMatchTeamId == null
         ? MatchTeam.kaya
         : _matchTeamSide(teamById[currentSet.firstServerMatchTeamId]!);
@@ -987,6 +1119,12 @@ class DriftMatchRepository implements MatchRepository {
           .toList(),
       'playersAtPositions': playersAtPositions
           .map((player) => player.toJson())
+          .toList(),
+      'roster': trackedRosterRows
+          .map((player) => _courtPlayerFromSnapshot(player).toJson())
+          .toList(),
+      'startingLineup': startingRows
+          .map((player) => _courtPlayerFromSnapshot(player).toJson())
           .toList(),
       'logEntries': entries.map((entry) => entry.toJson()).toList(),
     });
@@ -1205,12 +1343,25 @@ class DriftMatchRepository implements MatchRepository {
     final rosterNumbers = trackedTeam.players
         .map((player) => player.player.number)
         .toSet();
-    final lineupNumbers = draft.initialSnapshot.state.playersAtPositions
+    final state = draft.initialSnapshot.state;
+    final stateRosterNumbers = state.roster
         .map((player) => player.number)
         .toSet();
-    if (!lineupNumbers.every(rosterNumbers.contains)) {
+    final lineupNumbers = state.startingLineup
+        .map((player) => player.number)
+        .toSet();
+    final currentNumbers = state.playersAtPositions
+        .map((player) => player.number)
+        .toSet();
+    if (rosterNumbers.length != trackedTeam.players.length ||
+        stateRosterNumbers.length != state.roster.length ||
+        !rosterNumbers.containsAll(stateRosterNumbers) ||
+        !stateRosterNumbers.containsAll(rosterNumbers) ||
+        lineupNumbers.length != 6 ||
+        !lineupNumbers.every(rosterNumbers.contains) ||
+        !currentNumbers.every(rosterNumbers.contains)) {
       throw ArgumentError(
-        'The tracked-team match roster must include every player in the starting lineup.',
+        'The match roster must include all current and starting players, with six unique starters.',
       );
     }
   }
@@ -1266,6 +1417,8 @@ bool _sameRecoveryState(
       first.logEntries.length != second.logEntries.length ||
       first.completedSets.length != second.completedSets.length ||
       first.playersAtPositions.length != second.playersAtPositions.length ||
+      first.roster.length != second.roster.length ||
+      first.startingLineup.length != second.startingLineup.length ||
       expected.undoFrames.length != actual.undoFrames.length) {
     return false;
   }
@@ -1278,6 +1431,10 @@ bool _sameRecoveryState(
         firstPlayer.role != secondPlayer.role) {
       return false;
     }
+  }
+  if (!_samePlayers(first.roster, second.roster) ||
+      !_samePlayers(first.startingLineup, second.startingLineup)) {
+    return false;
   }
 
   for (var index = 0; index < first.completedSets.length; index++) {
@@ -1373,6 +1530,18 @@ bool _sameIntLists(List<int>? first, List<int>? second) {
   if (first.length != second.length) return false;
   for (var index = 0; index < first.length; index++) {
     if (first[index] != second[index]) return false;
+  }
+  return true;
+}
+
+bool _samePlayers(List<CourtPlayer> first, List<CourtPlayer> second) {
+  if (first.length != second.length) return false;
+  for (var index = 0; index < first.length; index++) {
+    if (first[index].number != second[index].number ||
+        first[index].name != second[index].name ||
+        first[index].role != second[index].role) {
+      return false;
+    }
   }
   return true;
 }

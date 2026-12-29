@@ -26,10 +26,14 @@ class MatchState {
     required this.selectedPlayerNumber,
     required this.kayaServing,
     required Iterable<CourtPlayer> playersAtPositions,
+    required Iterable<CourtPlayer> roster,
+    required Iterable<CourtPlayer> startingLineup,
     required Iterable<MatchLogEntry> logEntries,
     required this.nextLogEntryId,
   }) : completedSets = List.of(completedSets),
        playersAtPositions = List.of(playersAtPositions),
+       roster = List.of(roster),
+       startingLineup = List.of(startingLineup),
        logEntries = List.of(logEntries);
 
   int kayaPoints;
@@ -54,6 +58,8 @@ class MatchState {
   int? selectedPlayerNumber;
   bool kayaServing;
   List<CourtPlayer> playersAtPositions;
+  List<CourtPlayer> roster;
+  List<CourtPlayer> startingLineup;
   List<MatchLogEntry> logEntries;
   int nextLogEntryId;
 
@@ -109,6 +115,8 @@ class MatchState {
     selectedPlayerNumber: selectedPlayerNumber,
     kayaServing: kayaServing,
     playersAtPositions: playersAtPositions,
+    roster: roster,
+    startingLineup: startingLineup,
     logEntries: includeLogEntries ? logEntries : const [],
     nextLogEntryId: nextLogEntryId,
   );
@@ -199,6 +207,8 @@ class MatchState {
       selectedPlayerNumber: null,
       kayaServing: true,
       playersAtPositions: mockStartingLineup,
+      roster: mockStartingLineup,
+      startingLineup: mockStartingLineup,
       logEntries: [
         for (final event in events)
           MatchLogEntry.rally(id: event.id, event: event),
@@ -237,12 +247,38 @@ class MatchState {
     'playersAtPositions': playersAtPositions
         .map((player) => player.toJson())
         .toList(),
+    'roster': roster.map((player) => player.toJson()).toList(),
+    'startingLineup': startingLineup.map((player) => player.toJson()).toList(),
     'logEntries': logEntries.map((entry) => entry.toJson()).toList(),
     'nextLogEntryId': nextLogEntryId,
   };
 
   factory MatchState.fromJson(Map<String, Object?> json) {
     final rawSettings = Map<String, Object?>.from(json['settings']! as Map);
+    final playersAtPositions =
+        (json['playersAtPositions'] as List?)
+            ?.map(
+              (item) =>
+                  CourtPlayer.fromJson(Map<String, Object?>.from(item as Map)),
+            )
+            .toList() ??
+        List<CourtPlayer>.of(mockStartingLineup);
+    final roster =
+        (json['roster'] as List?)
+            ?.map(
+              (item) =>
+                  CourtPlayer.fromJson(Map<String, Object?>.from(item as Map)),
+            )
+            .toList() ??
+        List<CourtPlayer>.of(playersAtPositions);
+    final startingLineup =
+        (json['startingLineup'] as List?)
+            ?.map(
+              (item) =>
+                  CourtPlayer.fromJson(Map<String, Object?>.from(item as Map)),
+            )
+            .toList() ??
+        List<CourtPlayer>.of(mockStartingLineup);
     return MatchState(
       kayaPoints: json['kayaPoints']! as int,
       rivalPoints: json['rivalPoints']! as int,
@@ -282,12 +318,9 @@ class MatchState {
       markerSequence: json['markerSequence']! as int,
       selectedPlayerNumber: json['selectedPlayerNumber'] as int?,
       kayaServing: json['kayaServing']! as bool,
-      playersAtPositions: (json['playersAtPositions']! as List)
-          .map(
-            (item) =>
-                CourtPlayer.fromJson(Map<String, Object?>.from(item as Map)),
-          )
-          .toList(),
+      playersAtPositions: playersAtPositions,
+      roster: roster,
+      startingLineup: startingLineup,
       logEntries: (json['logEntries']! as List)
           .map(
             (item) =>

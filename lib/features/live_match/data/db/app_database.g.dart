@@ -2357,6 +2357,32 @@ class $MatchPlayersTable extends MatchPlayers
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _isInRosterMeta = const VerificationMeta(
+    'isInRoster',
+  );
+  @override
+  late final GeneratedColumn<bool> isInRoster = GeneratedColumn<bool>(
+    'is_in_roster',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_in_roster" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _startingPositionMeta = const VerificationMeta(
+    'startingPosition',
+  );
+  @override
+  late final GeneratedColumn<int> startingPosition = GeneratedColumn<int>(
+    'starting_position',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -2367,6 +2393,8 @@ class $MatchPlayersTable extends MatchPlayers
     jerseyNumberSnapshot,
     roleSnapshot,
     rosterOrder,
+    isInRoster,
+    startingPosition,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2446,6 +2474,24 @@ class $MatchPlayersTable extends MatchPlayers
         ),
       );
     }
+    if (data.containsKey('is_in_roster')) {
+      context.handle(
+        _isInRosterMeta,
+        isInRoster.isAcceptableOrUnknown(
+          data['is_in_roster']!,
+          _isInRosterMeta,
+        ),
+      );
+    }
+    if (data.containsKey('starting_position')) {
+      context.handle(
+        _startingPositionMeta,
+        startingPosition.isAcceptableOrUnknown(
+          data['starting_position']!,
+          _startingPositionMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -2456,6 +2502,7 @@ class $MatchPlayersTable extends MatchPlayers
     {id, matchTeamId, matchId},
     {id, matchId},
     {matchTeamId, jerseyNumberSnapshot},
+    {matchTeamId, startingPosition},
   ];
   @override
   DbMatchPlayer map(Map<String, dynamic> data, {String? tablePrefix}) {
@@ -2493,6 +2540,14 @@ class $MatchPlayersTable extends MatchPlayers
         DriftSqlType.int,
         data['${effectivePrefix}roster_order'],
       )!,
+      isInRoster: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_in_roster'],
+      )!,
+      startingPosition: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}starting_position'],
+      ),
     );
   }
 
@@ -2511,6 +2566,8 @@ class DbMatchPlayer extends DataClass implements Insertable<DbMatchPlayer> {
   final int? jerseyNumberSnapshot;
   final String? roleSnapshot;
   final int rosterOrder;
+  final bool isInRoster;
+  final int? startingPosition;
   const DbMatchPlayer({
     required this.id,
     required this.matchId,
@@ -2520,6 +2577,8 @@ class DbMatchPlayer extends DataClass implements Insertable<DbMatchPlayer> {
     this.jerseyNumberSnapshot,
     this.roleSnapshot,
     required this.rosterOrder,
+    required this.isInRoster,
+    this.startingPosition,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2538,6 +2597,10 @@ class DbMatchPlayer extends DataClass implements Insertable<DbMatchPlayer> {
       map['role_snapshot'] = Variable<String>(roleSnapshot);
     }
     map['roster_order'] = Variable<int>(rosterOrder);
+    map['is_in_roster'] = Variable<bool>(isInRoster);
+    if (!nullToAbsent || startingPosition != null) {
+      map['starting_position'] = Variable<int>(startingPosition);
+    }
     return map;
   }
 
@@ -2557,6 +2620,10 @@ class DbMatchPlayer extends DataClass implements Insertable<DbMatchPlayer> {
           ? const Value.absent()
           : Value(roleSnapshot),
       rosterOrder: Value(rosterOrder),
+      isInRoster: Value(isInRoster),
+      startingPosition: startingPosition == null && nullToAbsent
+          ? const Value.absent()
+          : Value(startingPosition),
     );
   }
 
@@ -2576,6 +2643,8 @@ class DbMatchPlayer extends DataClass implements Insertable<DbMatchPlayer> {
       ),
       roleSnapshot: serializer.fromJson<String?>(json['roleSnapshot']),
       rosterOrder: serializer.fromJson<int>(json['rosterOrder']),
+      isInRoster: serializer.fromJson<bool>(json['isInRoster']),
+      startingPosition: serializer.fromJson<int?>(json['startingPosition']),
     );
   }
   @override
@@ -2590,6 +2659,8 @@ class DbMatchPlayer extends DataClass implements Insertable<DbMatchPlayer> {
       'jerseyNumberSnapshot': serializer.toJson<int?>(jerseyNumberSnapshot),
       'roleSnapshot': serializer.toJson<String?>(roleSnapshot),
       'rosterOrder': serializer.toJson<int>(rosterOrder),
+      'isInRoster': serializer.toJson<bool>(isInRoster),
+      'startingPosition': serializer.toJson<int?>(startingPosition),
     };
   }
 
@@ -2602,6 +2673,8 @@ class DbMatchPlayer extends DataClass implements Insertable<DbMatchPlayer> {
     Value<int?> jerseyNumberSnapshot = const Value.absent(),
     Value<String?> roleSnapshot = const Value.absent(),
     int? rosterOrder,
+    bool? isInRoster,
+    Value<int?> startingPosition = const Value.absent(),
   }) => DbMatchPlayer(
     id: id ?? this.id,
     matchId: matchId ?? this.matchId,
@@ -2613,6 +2686,10 @@ class DbMatchPlayer extends DataClass implements Insertable<DbMatchPlayer> {
         : this.jerseyNumberSnapshot,
     roleSnapshot: roleSnapshot.present ? roleSnapshot.value : this.roleSnapshot,
     rosterOrder: rosterOrder ?? this.rosterOrder,
+    isInRoster: isInRoster ?? this.isInRoster,
+    startingPosition: startingPosition.present
+        ? startingPosition.value
+        : this.startingPosition,
   );
   DbMatchPlayer copyWithCompanion(MatchPlayersCompanion data) {
     return DbMatchPlayer(
@@ -2634,6 +2711,12 @@ class DbMatchPlayer extends DataClass implements Insertable<DbMatchPlayer> {
       rosterOrder: data.rosterOrder.present
           ? data.rosterOrder.value
           : this.rosterOrder,
+      isInRoster: data.isInRoster.present
+          ? data.isInRoster.value
+          : this.isInRoster,
+      startingPosition: data.startingPosition.present
+          ? data.startingPosition.value
+          : this.startingPosition,
     );
   }
 
@@ -2647,7 +2730,9 @@ class DbMatchPlayer extends DataClass implements Insertable<DbMatchPlayer> {
           ..write('nameSnapshot: $nameSnapshot, ')
           ..write('jerseyNumberSnapshot: $jerseyNumberSnapshot, ')
           ..write('roleSnapshot: $roleSnapshot, ')
-          ..write('rosterOrder: $rosterOrder')
+          ..write('rosterOrder: $rosterOrder, ')
+          ..write('isInRoster: $isInRoster, ')
+          ..write('startingPosition: $startingPosition')
           ..write(')'))
         .toString();
   }
@@ -2662,6 +2747,8 @@ class DbMatchPlayer extends DataClass implements Insertable<DbMatchPlayer> {
     jerseyNumberSnapshot,
     roleSnapshot,
     rosterOrder,
+    isInRoster,
+    startingPosition,
   );
   @override
   bool operator ==(Object other) =>
@@ -2674,7 +2761,9 @@ class DbMatchPlayer extends DataClass implements Insertable<DbMatchPlayer> {
           other.nameSnapshot == this.nameSnapshot &&
           other.jerseyNumberSnapshot == this.jerseyNumberSnapshot &&
           other.roleSnapshot == this.roleSnapshot &&
-          other.rosterOrder == this.rosterOrder);
+          other.rosterOrder == this.rosterOrder &&
+          other.isInRoster == this.isInRoster &&
+          other.startingPosition == this.startingPosition);
 }
 
 class MatchPlayersCompanion extends UpdateCompanion<DbMatchPlayer> {
@@ -2686,6 +2775,8 @@ class MatchPlayersCompanion extends UpdateCompanion<DbMatchPlayer> {
   final Value<int?> jerseyNumberSnapshot;
   final Value<String?> roleSnapshot;
   final Value<int> rosterOrder;
+  final Value<bool> isInRoster;
+  final Value<int?> startingPosition;
   const MatchPlayersCompanion({
     this.id = const Value.absent(),
     this.matchId = const Value.absent(),
@@ -2695,6 +2786,8 @@ class MatchPlayersCompanion extends UpdateCompanion<DbMatchPlayer> {
     this.jerseyNumberSnapshot = const Value.absent(),
     this.roleSnapshot = const Value.absent(),
     this.rosterOrder = const Value.absent(),
+    this.isInRoster = const Value.absent(),
+    this.startingPosition = const Value.absent(),
   });
   MatchPlayersCompanion.insert({
     this.id = const Value.absent(),
@@ -2705,6 +2798,8 @@ class MatchPlayersCompanion extends UpdateCompanion<DbMatchPlayer> {
     this.jerseyNumberSnapshot = const Value.absent(),
     this.roleSnapshot = const Value.absent(),
     this.rosterOrder = const Value.absent(),
+    this.isInRoster = const Value.absent(),
+    this.startingPosition = const Value.absent(),
   }) : matchId = Value(matchId),
        matchTeamId = Value(matchTeamId),
        nameSnapshot = Value(nameSnapshot);
@@ -2717,6 +2812,8 @@ class MatchPlayersCompanion extends UpdateCompanion<DbMatchPlayer> {
     Expression<int>? jerseyNumberSnapshot,
     Expression<String>? roleSnapshot,
     Expression<int>? rosterOrder,
+    Expression<bool>? isInRoster,
+    Expression<int>? startingPosition,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -2728,6 +2825,8 @@ class MatchPlayersCompanion extends UpdateCompanion<DbMatchPlayer> {
         'jersey_number_snapshot': jerseyNumberSnapshot,
       if (roleSnapshot != null) 'role_snapshot': roleSnapshot,
       if (rosterOrder != null) 'roster_order': rosterOrder,
+      if (isInRoster != null) 'is_in_roster': isInRoster,
+      if (startingPosition != null) 'starting_position': startingPosition,
     });
   }
 
@@ -2740,6 +2839,8 @@ class MatchPlayersCompanion extends UpdateCompanion<DbMatchPlayer> {
     Value<int?>? jerseyNumberSnapshot,
     Value<String?>? roleSnapshot,
     Value<int>? rosterOrder,
+    Value<bool>? isInRoster,
+    Value<int?>? startingPosition,
   }) {
     return MatchPlayersCompanion(
       id: id ?? this.id,
@@ -2750,6 +2851,8 @@ class MatchPlayersCompanion extends UpdateCompanion<DbMatchPlayer> {
       jerseyNumberSnapshot: jerseyNumberSnapshot ?? this.jerseyNumberSnapshot,
       roleSnapshot: roleSnapshot ?? this.roleSnapshot,
       rosterOrder: rosterOrder ?? this.rosterOrder,
+      isInRoster: isInRoster ?? this.isInRoster,
+      startingPosition: startingPosition ?? this.startingPosition,
     );
   }
 
@@ -2780,6 +2883,12 @@ class MatchPlayersCompanion extends UpdateCompanion<DbMatchPlayer> {
     if (rosterOrder.present) {
       map['roster_order'] = Variable<int>(rosterOrder.value);
     }
+    if (isInRoster.present) {
+      map['is_in_roster'] = Variable<bool>(isInRoster.value);
+    }
+    if (startingPosition.present) {
+      map['starting_position'] = Variable<int>(startingPosition.value);
+    }
     return map;
   }
 
@@ -2793,7 +2902,9 @@ class MatchPlayersCompanion extends UpdateCompanion<DbMatchPlayer> {
           ..write('nameSnapshot: $nameSnapshot, ')
           ..write('jerseyNumberSnapshot: $jerseyNumberSnapshot, ')
           ..write('roleSnapshot: $roleSnapshot, ')
-          ..write('rosterOrder: $rosterOrder')
+          ..write('rosterOrder: $rosterOrder, ')
+          ..write('isInRoster: $isInRoster, ')
+          ..write('startingPosition: $startingPosition')
           ..write(')'))
         .toString();
   }
@@ -9372,6 +9483,8 @@ typedef $$MatchPlayersTableCreateCompanionBuilder =
       Value<int?> jerseyNumberSnapshot,
       Value<String?> roleSnapshot,
       Value<int> rosterOrder,
+      Value<bool> isInRoster,
+      Value<int?> startingPosition,
     });
 typedef $$MatchPlayersTableUpdateCompanionBuilder =
     MatchPlayersCompanion Function({
@@ -9383,6 +9496,8 @@ typedef $$MatchPlayersTableUpdateCompanionBuilder =
       Value<int?> jerseyNumberSnapshot,
       Value<String?> roleSnapshot,
       Value<int> rosterOrder,
+      Value<bool> isInRoster,
+      Value<int?> startingPosition,
     });
 
 final class $$MatchPlayersTableReferences
@@ -9448,6 +9563,16 @@ class $$MatchPlayersTableFilterComposer
 
   ColumnFilters<int> get rosterOrder => $composableBuilder(
     column: $table.rosterOrder,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isInRoster => $composableBuilder(
+    column: $table.isInRoster,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get startingPosition => $composableBuilder(
+    column: $table.startingPosition,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -9519,6 +9644,16 @@ class $$MatchPlayersTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get isInRoster => $composableBuilder(
+    column: $table.isInRoster,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get startingPosition => $composableBuilder(
+    column: $table.startingPosition,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$PlayersTableOrderingComposer get playerId {
     final $$PlayersTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -9583,6 +9718,16 @@ class $$MatchPlayersTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<bool> get isInRoster => $composableBuilder(
+    column: $table.isInRoster,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get startingPosition => $composableBuilder(
+    column: $table.startingPosition,
+    builder: (column) => column,
+  );
+
   $$PlayersTableAnnotationComposer get playerId {
     final $$PlayersTableAnnotationComposer composer = $composerBuilder(
       composer: this,
@@ -9643,6 +9788,8 @@ class $$MatchPlayersTableTableManager
                 Value<int?> jerseyNumberSnapshot = const Value.absent(),
                 Value<String?> roleSnapshot = const Value.absent(),
                 Value<int> rosterOrder = const Value.absent(),
+                Value<bool> isInRoster = const Value.absent(),
+                Value<int?> startingPosition = const Value.absent(),
               }) => MatchPlayersCompanion(
                 id: id,
                 matchId: matchId,
@@ -9652,6 +9799,8 @@ class $$MatchPlayersTableTableManager
                 jerseyNumberSnapshot: jerseyNumberSnapshot,
                 roleSnapshot: roleSnapshot,
                 rosterOrder: rosterOrder,
+                isInRoster: isInRoster,
+                startingPosition: startingPosition,
               ),
           createCompanionCallback:
               ({
@@ -9663,6 +9812,8 @@ class $$MatchPlayersTableTableManager
                 Value<int?> jerseyNumberSnapshot = const Value.absent(),
                 Value<String?> roleSnapshot = const Value.absent(),
                 Value<int> rosterOrder = const Value.absent(),
+                Value<bool> isInRoster = const Value.absent(),
+                Value<int?> startingPosition = const Value.absent(),
               }) => MatchPlayersCompanion.insert(
                 id: id,
                 matchId: matchId,
@@ -9672,6 +9823,8 @@ class $$MatchPlayersTableTableManager
                 jerseyNumberSnapshot: jerseyNumberSnapshot,
                 roleSnapshot: roleSnapshot,
                 rosterOrder: rosterOrder,
+                isInRoster: isInRoster,
+                startingPosition: startingPosition,
               ),
           withReferenceMapper: (p0) => p0
               .map(

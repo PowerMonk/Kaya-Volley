@@ -74,6 +74,106 @@ void main() {
   });
 
   test(
+    'upgrades v2 match players and preserves reserved jersey numbers',
+    () async {
+      await database.close();
+      temporaryDirectory = await Directory.systemTemp.createTemp(
+        'kaya-drift-v2-upgrade-',
+      );
+      final file = File(p.join(temporaryDirectory!.path, 'kaya_match.db'));
+      database = AppDatabase(
+        executor: DatabaseConnection(
+          NativeDatabase(file),
+          closeStreamsSynchronously: true,
+        ),
+      );
+      matches = DriftMatchRepository(database);
+      final matchId = await matches.createMatch(_draft(name: 'v2 upgrade'));
+      final before = await (database.select(
+        database.matchPlayers,
+      )..where((player) => player.matchId.equals(matchId))).get();
+      expect(before, hasLength(6));
+
+      await database.close();
+      database = AppDatabase(
+        executor: DatabaseConnection(
+          NativeDatabase(
+            file,
+            setup: (rawDb) {
+              rawDb.execute('PRAGMA foreign_keys = OFF');
+              rawDb.execute('''
+              CREATE TEMP TABLE saved_match_players AS
+              SELECT id, match_id, match_team_id, player_id, name_snapshot,
+                     jersey_number_snapshot, role_snapshot, roster_order
+              FROM match_players
+            ''');
+              rawDb.execute('DROP TABLE match_players');
+              rawDb.execute('''
+              CREATE TABLE match_players (
+                id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                match_id INTEGER NOT NULL,
+                match_team_id INTEGER NOT NULL,
+                player_id INTEGER REFERENCES players(id) ON DELETE SET NULL,
+                name_snapshot TEXT NOT NULL,
+                jersey_number_snapshot INTEGER,
+                role_snapshot TEXT,
+                roster_order INTEGER NOT NULL DEFAULT 0,
+                UNIQUE (match_team_id, jersey_number_snapshot),
+                UNIQUE (id, match_id),
+                UNIQUE (id, match_team_id, match_id),
+                FOREIGN KEY (match_team_id, match_id)
+                  REFERENCES match_teams(id, match_id) ON DELETE CASCADE,
+                CHECK (jersey_number_snapshot IS NULL OR jersey_number_snapshot >= 0),
+                CHECK (roster_order >= 0)
+              )
+            ''');
+              rawDb.execute('''
+              INSERT INTO match_players (
+                id, match_id, match_team_id, player_id, name_snapshot,
+                jersey_number_snapshot, role_snapshot, roster_order
+              )
+              SELECT id, match_id, match_team_id, player_id, name_snapshot,
+                     jersey_number_snapshot, role_snapshot, roster_order
+              FROM saved_match_players
+            ''');
+              rawDb.execute('DROP TABLE saved_match_players');
+              rawDb.execute('PRAGMA user_version = 2');
+            },
+          ),
+          closeStreamsSynchronously: true,
+        ),
+      );
+      matches = DriftMatchRepository(database);
+
+      final reserved = await matches.reservedJerseyNumbers(matchId);
+      final migrated = await (database.select(
+        database.matchPlayers,
+      )..where((player) => player.matchId.equals(matchId))).get();
+      final kayaTeam =
+          await (database.select(database.matchTeams)..where(
+                (team) =>
+                    team.matchId.equals(matchId) & team.side.equals('kaya'),
+              ))
+              .getSingle();
+      final migratedKayaPlayers = migrated
+          .where((player) => player.matchTeamId == kayaTeam.id)
+          .toList();
+
+      expect(reserved, hasLength(6));
+      expect(migrated, hasLength(6));
+      expect(
+        migratedKayaPlayers.map((player) => player.startingPosition).toSet(),
+        {1, 2, 3, 4, 5, 6},
+      );
+      expect(migrated.every((player) => player.isInRoster), isTrue);
+      expect(
+        await database.customSelect('PRAGMA foreign_key_check').get(),
+        isEmpty,
+      );
+    },
+  );
+
+  test(
     'imports the legacy JSON row once and preserves its active score',
     () async {
       await database.close();
@@ -301,6 +401,68 @@ void main() {
     );
   });
 
+  test(
+    'match roster and starting six persist without changing live rotation',
+    () async {
+      final matchId = await matches.createMatch(
+        _draft(name: 'Roster recovery'),
+      );
+      final session = (await matches.loadMatch(matchId))!;
+      final engine = MatchEngine()..restore(session.snapshot);
+      final currentPlayerAtPositionOne = engine.state.playersAtPositions.first;
+      final reserve = const CourtPlayer(
+        number: 18,
+        name: 'Taylor Reserve',
+        role: 'OH',
+      );
+      final newStartingLineup = [
+        engine.state.startingLineup[1],
+        engine.state.startingLineup[0],
+        ...engine.state.startingLineup.skip(2),
+      ];
+
+      engine.updateConfiguration(
+        settings: engine.state.settings,
+        roster: [...engine.state.roster, reserve],
+        startingLineup: newStartingLineup,
+      );
+      await matches.saveSnapshot(matchId, engine.snapshot());
+
+      final reopened = (await matches.loadMatch(matchId))!;
+      expect(
+        reopened.snapshot.state.roster.any(
+          (player) =>
+              player.number == reserve.number && player.name == reserve.name,
+        ),
+        isTrue,
+      );
+      expect(reopened.snapshot.state.startingLineup.first.number, 4);
+      // The current set already has rally records; lineup changes are for the
+      // next set and must not rewrite this live rotation.
+      expect(
+        reopened.snapshot.state.playersAtPositions.first.number,
+        currentPlayerAtPositionOne.number,
+      );
+      final dbReserve =
+          await (database.select(database.matchPlayers)..where(
+                (player) =>
+                    player.matchId.equals(matchId) &
+                    player.jerseyNumberSnapshot.equals(18),
+              ))
+              .getSingle();
+      expect(dbReserve.isInRoster, isTrue);
+      expect(dbReserve.startingPosition, isNull);
+      final playerFour =
+          await (database.select(database.matchPlayers)..where(
+                (player) =>
+                    player.matchId.equals(matchId) &
+                    player.jerseyNumberSnapshot.equals(4),
+              ))
+              .getSingle();
+      expect(playerFour.startingPosition, 1);
+    },
+  );
+
   test('event and undo history survive database close and reopen', () async {
     await database.close();
     temporaryDirectory = await Directory.systemTemp.createTemp(
@@ -345,6 +507,8 @@ void main() {
     final restoredEngine = MatchEngine()..restore(reopened.snapshot);
     expect(reopened.snapshot.state.kayaPoints, 13);
     expect(reopened.snapshot.state.events.first.kayaPointsAfter, 13);
+    expect(reopened.snapshot.state.events.first.kayaRotationAtStart, 1);
+    expect(reopened.snapshot.state.events.first.rivalRotationAtStart, 1);
     expect(
       reopened.snapshot.state.events.first.courtLocation!.position.x,
       closeTo(0.8, 0.0001),
@@ -559,6 +723,32 @@ NewMatchDraft _draft({
   int? initialRivalSets,
 }) {
   final initial = snapshot ?? MatchEngine().snapshot();
+  final overrides = {
+    for (final player in trackedPlayers) player.player.number: player,
+  };
+  final rosterByNumber = {
+    for (final player in initial.state.roster)
+      player.number: overrides[player.number]?.player ?? player,
+  };
+  for (final override in trackedPlayers) {
+    rosterByNumber.putIfAbsent(override.player.number, () => override.player);
+  }
+  final roster = rosterByNumber.values.toList();
+  final startingLineup = [
+    for (final player in initial.state.startingLineup)
+      rosterByNumber[player.number] ?? player,
+  ];
+  final state = initial.state.copy()
+    ..roster = roster
+    ..startingLineup = startingLineup
+    ..playersAtPositions = [
+      for (final player in initial.state.playersAtPositions)
+        rosterByNumber[player.number] ?? player,
+    ];
+  final initialSnapshot = MatchEngineSnapshot(
+    state: state,
+    undoFrames: initial.undoFrames,
+  );
   return NewMatchDraft(
     name: name,
     teams: [
@@ -567,14 +757,22 @@ NewMatchDraft _draft({
         name: trackedTeamName,
         canonicalTeamId: trackedTeamId,
         players: [
-          for (final player in mockStartingLineup)
-            trackedPlayers
-                    .where(
-                      (draftPlayer) =>
-                          draftPlayer.player.number == player.number,
-                    )
-                    .firstOrNull ??
-                MatchPlayerDraft(player: player),
+          for (var index = 0; index < roster.length; index++)
+            MatchPlayerDraft(
+              player: roster[index],
+              canonicalPlayerId:
+                  overrides[roster[index].number]?.canonicalPlayerId,
+              startingPosition:
+                  startingLineup.indexWhere(
+                        (player) => player.number == roster[index].number,
+                      ) >=
+                      0
+                  ? startingLineup.indexWhere(
+                          (player) => player.number == roster[index].number,
+                        ) +
+                        1
+                  : null,
+            ),
         ],
       ),
       MatchTeamDraft(
@@ -583,7 +781,7 @@ NewMatchDraft _draft({
         canonicalTeamId: rivalTeamId,
       ),
     ],
-    initialSnapshot: initial,
+    initialSnapshot: initialSnapshot,
     createdAt: DateTime.utc(2026, 12, 27),
     initialKayaSets: initialKayaSets ?? initial.state.kayaSets,
     initialRivalSets: initialRivalSets ?? initial.state.rivalSets,

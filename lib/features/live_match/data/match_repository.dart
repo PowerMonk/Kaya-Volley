@@ -18,10 +18,15 @@ class MatchTeamDraft {
 }
 
 class MatchPlayerDraft {
-  const MatchPlayerDraft({required this.player, this.canonicalPlayerId});
+  const MatchPlayerDraft({
+    required this.player,
+    this.canonicalPlayerId,
+    this.startingPosition,
+  });
 
   final CourtPlayer player;
   final int? canonicalPlayerId;
+  final int? startingPosition;
 }
 
 class NewMatchDraft {
@@ -93,6 +98,8 @@ abstract interface class MatchRepository {
 
   Future<List<MatchSummary>> listMatches({bool includeArchived = false});
 
+  Future<Set<int>> reservedJerseyNumbers(int matchId);
+
   Future<int> createMatch(NewMatchDraft draft);
 
   Future<void> saveSnapshot(int matchId, MatchEngineSnapshot snapshot);
@@ -138,6 +145,17 @@ class InMemoryMatchRepository implements MatchRepository {
             .toList()
           ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     return matches;
+  }
+
+  @override
+  Future<Set<int>> reservedJerseyNumbers(int matchId) async {
+    final match = _matches[matchId];
+    if (match == null) return const {};
+    return {
+      for (final player in match.snapshot.state.roster) player.number,
+      for (final event in match.snapshot.state.events)
+        if (event.playerNumber != null) event.playerNumber!,
+    };
   }
 
   @override
