@@ -158,17 +158,42 @@ class MatchEngine {
     _state.settings = settings;
     _state.roster = List.of(roster);
     _state.startingLineup = List.of(startingLineup);
-    final setHasStarted =
-        _state.kayaPoints > 0 ||
-        _state.rivalPoints > 0 ||
-        _state.events.any((event) => event.setNumber == _state.setNumber);
-    if (!setHasStarted) {
-      _state.playersAtPositions = List.of(_state.startingLineup);
-      _state.rotation = 1;
-      _state.rotationTurns = 0;
-    }
+    _state.playersAtPositions = _lineupAtCurrentRotation(startingLineup);
+    _state.selectedPlayerNumber = null;
     _applyDecidingSetEndChange();
     _evaluateSetCompletion();
+  }
+
+  void substitutePlayer({
+    required int playerOnCourtNumber,
+    required int substituteNumber,
+  }) {
+    if (_state.completedSetWinner != null || _state.matchWinner != null) return;
+    final courtIndex = _state.playersAtPositions.indexWhere(
+      (player) => player.number == playerOnCourtNumber,
+    );
+    final lineupIndex = _state.startingLineup.indexWhere(
+      (player) => player.number == playerOnCourtNumber,
+    );
+    final rosterIndex = _state.roster.indexWhere(
+      (player) => player.number == substituteNumber,
+    );
+    if (courtIndex < 0 || lineupIndex < 0 || rosterIndex < 0) {
+      throw ArgumentError('Choose an active player and a rostered substitute.');
+    }
+    if (_state.playersAtPositions.any(
+      (player) => player.number == substituteNumber,
+    )) {
+      throw ArgumentError('The selected substitute is already on court.');
+    }
+
+    _captureUndoFrame(MatchUndoTarget.substitution, playerOnCourtNumber);
+    final substitute = _state.roster[rosterIndex];
+    _state.playersAtPositions[courtIndex] = substitute;
+    _state.startingLineup[lineupIndex] = substitute;
+    if (_state.selectedPlayerNumber == playerOnCourtNumber) {
+      _state.selectedPlayerNumber = null;
+    }
   }
 
   bool undo() {
@@ -272,6 +297,11 @@ class MatchEngine {
     ];
     _state.rotation = _state.rotation % 6 + 1;
     _state.rotationTurns++;
+  }
+
+  List<CourtPlayer> _lineupAtCurrentRotation(List<CourtPlayer> startingLineup) {
+    final turns = _state.rotationTurns % startingLineup.length;
+    return [...startingLineup.skip(turns), ...startingLineup.take(turns)];
   }
 
   void _applyDecidingSetEndChange() {

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../app/kaya_theme.dart';
@@ -104,40 +106,62 @@ class MatchRosterEditorState extends State<MatchRosterEditor> {
     });
   }
 
-  void _toggleStarter(int number) {
+  Future<void> _choosePlayerForPosition(int position) async {
+    final selectedNumber = await showDialog<int>(
+      context: context,
+      builder: (context) => _PlayerChoiceDialog(
+        title: 'Choose player for position ${position + 1}',
+        players: _roster,
+        selectedNumber: _startingNumbers[position],
+      ),
+    );
+    if (!mounted || selectedNumber == null) return;
+    _assignPlayerToPosition(selectedNumber, position);
+  }
+
+  Future<void> _choosePositionForPlayer(CourtPlayer player) async {
+    final position = await showDialog<int>(
+      context: context,
+      builder: (context) => _PositionChoiceDialog(
+        player: player,
+        startingNumbers: _startingNumbers,
+      ),
+    );
+    if (!mounted || position == null) return;
+    _assignPlayerToPosition(player.number, position);
+  }
+
+  void _assignPlayerToPosition(int number, int position) {
     setState(() {
-      _error = null;
-      if (_startingNumbers.contains(number)) {
-        _startingNumbers = _startingNumbers
-            .where((selected) => selected != number)
-            .toList();
-      } else if (_startingNumbers.length < 6) {
-        _startingNumbers = [..._startingNumbers, number];
+      final currentPosition = _startingNumbers.indexOf(number);
+      if (currentPosition >= 0) {
+        final displacedNumber = _startingNumbers[position];
+        _startingNumbers[position] = number;
+        _startingNumbers[currentPosition] = displacedNumber;
       } else {
-        _error = 'Choose six starters. Move one to the bench first.';
+        _startingNumbers[position] = number;
       }
+      _error = null;
     });
   }
 
   void _removePlayer(int number) {
+    if (_startingNumbers.contains(number)) {
+      setState(
+        () => _error =
+            'Assign a replacement to this position before removing the player.',
+      );
+      return;
+    }
     setState(() {
       _error = null;
       _roster = _roster.where((player) => player.number != number).toList();
-      _startingNumbers = _startingNumbers
-          .where((selected) => selected != number)
-          .toList();
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final compact = MediaQuery.sizeOf(context).shortestSide < 600;
-    final startersByNumber = {
-      for (final player in _roster) player.number: player,
-    };
-    final starters = [
-      for (final number in _startingNumbers) ?startersByNumber[number],
-    ];
     final bench = _roster
         .where((player) => !_startingNumbers.contains(player.number))
         .toList();
@@ -184,8 +208,8 @@ class MatchRosterEditorState extends State<MatchRosterEditor> {
                     ),
                     Text(
                       widget.currentSetHasEvents
-                          ? 'Starting six changes apply to the next set.'
-                          : 'Choose six starters; everyone else stays on the bench.',
+                          ? 'Tap a position to assign or swap players. This updates the current court and next set.'
+                          : 'Tap a position to assign or swap players. Changes apply to the court now.',
                       style: const TextStyle(
                         color: KayaColors.muted,
                         fontSize: 9,
@@ -229,43 +253,18 @@ class MatchRosterEditorState extends State<MatchRosterEditor> {
             ),
           ],
           const SizedBox(height: 12),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final wide = constraints.maxWidth >= 700;
-              final startersList = _RosterList(
-                title: 'STARTING SIX',
-                countLabel: '${starters.length} / 6',
-                players: starters,
-                startingNumbers: _startingNumbers,
-                onToggleStarter: _toggleStarter,
-                onRemovePlayer: _removePlayer,
-              );
-              final benchList = _RosterList(
-                title: 'BENCH / RESERVES',
-                countLabel: '${bench.length}',
-                players: bench,
-                startingNumbers: _startingNumbers,
-                onToggleStarter: _toggleStarter,
-                onRemovePlayer: _removePlayer,
-              );
-              if (!wide) {
-                return Column(
-                  children: [
-                    startersList,
-                    const SizedBox(height: 10),
-                    benchList,
-                  ],
-                );
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: startersList),
-                  const SizedBox(width: 12),
-                  Expanded(child: benchList),
-                ],
-              );
-            },
+          _StartingSixCourt(
+            startingNumbers: _startingNumbers,
+            roster: _roster,
+            onPositionTap: _choosePlayerForPosition,
+          ),
+          const SizedBox(height: 10),
+          _RosterList(
+            title: 'BENCH / RESERVES',
+            countLabel: '${bench.length}',
+            players: bench,
+            onAssignToPosition: _choosePositionForPlayer,
+            onRemovePlayer: _removePlayer,
           ),
         ],
       ),
@@ -273,21 +272,182 @@ class MatchRosterEditorState extends State<MatchRosterEditor> {
   }
 }
 
+class _StartingSixCourt extends StatelessWidget {
+  const _StartingSixCourt({
+    required this.startingNumbers,
+    required this.roster,
+    required this.onPositionTap,
+  });
+
+  final List<int> startingNumbers;
+  final List<CourtPlayer> roster;
+  final ValueChanged<int> onPositionTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final playerByNumber = {for (final player in roster) player.number: player};
+    const positionPoints = <int, Offset>{
+      1: Offset(0.82, 0.74),
+      2: Offset(0.82, 0.31),
+      3: Offset(0.50, 0.31),
+      4: Offset(0.18, 0.31),
+      5: Offset(0.18, 0.74),
+      6: Offset(0.50, 0.74),
+    };
+
+    return Container(
+      key: const ValueKey('starting-six-court'),
+      padding: const EdgeInsets.all(9),
+      decoration: BoxDecoration(
+        color: KayaColors.canvas,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(5, 1, 5, 7),
+            child: Text(
+              'STARTING SIX · TAP A SLOT TO CHANGE OR REORDER',
+              style: TextStyle(
+                color: KayaColors.muted,
+                fontSize: 8,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 0.45,
+              ),
+            ),
+          ),
+          AspectRatio(
+            aspectRatio: 2.25,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final slotWidth = math.min(
+                  126.0,
+                  math.max(76.0, constraints.maxWidth * 0.28),
+                );
+                final slotHeight = math.min(
+                  48.0,
+                  math.max(40.0, constraints.maxHeight * 0.31),
+                );
+                return Stack(
+                  children: [
+                    Positioned.fill(
+                      child: CustomPaint(painter: _StartingCourtPainter()),
+                    ),
+                    for (var index = 0; index < 6; index++)
+                      Positioned(
+                        left:
+                            positionPoints[index + 1]!.dx *
+                                constraints.maxWidth -
+                            slotWidth / 2,
+                        top:
+                            positionPoints[index + 1]!.dy *
+                                constraints.maxHeight -
+                            slotHeight / 2,
+                        width: slotWidth,
+                        height: slotHeight,
+                        child: Material(
+                          color: KayaColors.surface,
+                          borderRadius: BorderRadius.circular(11),
+                          child: InkWell(
+                            key: ValueKey('starting-position-${index + 1}'),
+                            onTap: () => onPositionTap(index),
+                            borderRadius: BorderRadius.circular(11),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(11),
+                                border: Border.all(
+                                  color: KayaColors.blue.withValues(alpha: 0.3),
+                                ),
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    'POSITION ${index + 1}',
+                                    style: const TextStyle(
+                                      color: KayaColors.blue,
+                                      fontSize: 7,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                  Text(
+                                    '#${playerByNumber[startingNumbers[index]]!.number}  ${playerByNumber[startingNumbers[index]]!.name}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: KayaColors.ink,
+                                      fontSize: 8,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StartingCourtPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final court = RRect.fromRectAndRadius(
+      Rect.fromLTWH(3, 5, size.width - 6, size.height - 10),
+      const Radius.circular(12),
+    );
+    canvas.drawRRect(court, Paint()..color = KayaColors.courtWoodLight);
+    final lines = Paint()
+      ..color = KayaColors.courtLine.withValues(alpha: 0.8)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4;
+    canvas.drawRRect(court, lines);
+    canvas.drawLine(
+      Offset(size.width * 0.06, size.height * 0.5),
+      Offset(size.width * 0.94, size.height * 0.5),
+      lines,
+    );
+    final net = Paint()
+      ..color = KayaColors.ink.withValues(alpha: 0.72)
+      ..strokeWidth = 3;
+    canvas.drawLine(
+      Offset(size.width * 0.06, size.height * 0.12),
+      Offset(size.width * 0.94, size.height * 0.12),
+      net,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
 class _RosterList extends StatelessWidget {
   const _RosterList({
     required this.title,
     required this.countLabel,
     required this.players,
-    required this.startingNumbers,
-    required this.onToggleStarter,
+    required this.onAssignToPosition,
     required this.onRemovePlayer,
   });
 
   final String title;
   final String countLabel;
   final List<CourtPlayer> players;
-  final List<int> startingNumbers;
-  final ValueChanged<int> onToggleStarter;
+  final ValueChanged<CourtPlayer> onAssignToPosition;
   final ValueChanged<int> onRemovePlayer;
 
   @override
@@ -331,7 +491,7 @@ class _RosterList extends StatelessWidget {
             const Padding(
               padding: EdgeInsets.all(8),
               child: Text(
-                'No reserve players yet.',
+                'No bench players. Add a reserve or move a starter here.',
                 style: TextStyle(color: KayaColors.muted, fontSize: 10),
               ),
             )
@@ -339,8 +499,7 @@ class _RosterList extends StatelessWidget {
             for (final player in players) ...[
               _RosterPlayerCard(
                 player: player,
-                startingPosition: startingNumbers.indexOf(player.number) + 1,
-                onToggleStarter: () => onToggleStarter(player.number),
+                onAssign: () => onAssignToPosition(player),
                 onRemove: () => onRemovePlayer(player.number),
               ),
               const SizedBox(height: 6),
@@ -354,30 +513,23 @@ class _RosterList extends StatelessWidget {
 class _RosterPlayerCard extends StatelessWidget {
   const _RosterPlayerCard({
     required this.player,
-    required this.startingPosition,
-    required this.onToggleStarter,
+    required this.onAssign,
     required this.onRemove,
   });
 
   final CourtPlayer player;
-  final int startingPosition;
-  final VoidCallback onToggleStarter;
+  final VoidCallback onAssign;
   final VoidCallback onRemove;
 
   @override
   Widget build(BuildContext context) {
-    final starter = startingPosition > 0;
     return Container(
       key: ValueKey('roster-player-${player.number}'),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
         color: KayaColors.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: starter
-              ? KayaColors.blue.withValues(alpha: 0.28)
-              : KayaColors.line,
-        ),
+        border: Border.all(color: KayaColors.line),
       ),
       child: Row(
         children: [
@@ -385,14 +537,14 @@ class _RosterPlayerCard extends StatelessWidget {
             width: 32,
             height: 32,
             alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: starter ? KayaColors.blueSoft : KayaColors.canvas,
+            decoration: const BoxDecoration(
+              color: KayaColors.canvas,
               shape: BoxShape.circle,
             ),
             child: Text(
               '#${player.number}',
-              style: TextStyle(
-                color: starter ? KayaColors.blue : KayaColors.ink,
+              style: const TextStyle(
+                color: KayaColors.ink,
                 fontSize: 9,
                 fontWeight: FontWeight.w900,
               ),
@@ -425,25 +577,18 @@ class _RosterPlayerCard extends StatelessWidget {
             ),
           ),
           TextButton.icon(
-            key: ValueKey(
-              starter
-                  ? 'roster-move-to-bench-${player.number}'
-                  : 'roster-make-starter-${player.number}',
-            ),
-            onPressed: onToggleStarter,
+            key: ValueKey('roster-assign-position-${player.number}'),
+            onPressed: onAssign,
             style: TextButton.styleFrom(
-              foregroundColor: starter ? KayaColors.muted : KayaColors.blue,
+              foregroundColor: KayaColors.blue,
               visualDensity: VisualDensity.compact,
               padding: const EdgeInsets.symmetric(horizontal: 5),
               minimumSize: const Size(56, 30),
             ),
-            icon: Icon(
-              starter ? Icons.south_rounded : Icons.north_rounded,
-              size: 12,
-            ),
-            label: Text(
-              starter ? 'SLOT $startingPosition' : 'START',
-              style: const TextStyle(fontSize: 7, fontWeight: FontWeight.w900),
+            icon: const Icon(Icons.swap_vert_rounded, size: 12),
+            label: const Text(
+              'COURT',
+              style: TextStyle(fontSize: 7, fontWeight: FontWeight.w900),
             ),
           ),
           IconButton(
@@ -455,6 +600,69 @@ class _RosterPlayerCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _PlayerChoiceDialog extends StatelessWidget {
+  const _PlayerChoiceDialog({
+    required this.title,
+    required this.players,
+    required this.selectedNumber,
+  });
+
+  final String title;
+  final List<CourtPlayer> players;
+  final int selectedNumber;
+
+  @override
+  Widget build(BuildContext context) {
+    return SimpleDialog(
+      title: Text(title),
+      children: [
+        for (final player in players)
+          SimpleDialogOption(
+            key: ValueKey('choose-player-${player.number}'),
+            onPressed: () => Navigator.pop(context, player.number),
+            child: Row(
+              children: [
+                Expanded(child: Text('#${player.number}  ${player.name}')),
+                if (player.number == selectedNumber)
+                  const Icon(
+                    Icons.check_circle_rounded,
+                    color: KayaColors.blue,
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _PositionChoiceDialog extends StatelessWidget {
+  const _PositionChoiceDialog({
+    required this.player,
+    required this.startingNumbers,
+  });
+
+  final CourtPlayer player;
+  final List<int> startingNumbers;
+
+  @override
+  Widget build(BuildContext context) {
+    return SimpleDialog(
+      title: Text('Place ${player.name} on court'),
+      children: [
+        for (var index = 0; index < startingNumbers.length; index++)
+          SimpleDialogOption(
+            key: ValueKey('choose-position-${index + 1}'),
+            onPressed: () => Navigator.pop(context, index),
+            child: Text(
+              'Position ${index + 1} · replaces #${startingNumbers[index]}',
+            ),
+          ),
+      ],
     );
   }
 }

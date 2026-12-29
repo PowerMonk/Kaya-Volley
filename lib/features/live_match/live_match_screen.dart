@@ -12,6 +12,7 @@ import 'models/match_settings.dart';
 import 'match_heatmap_screen.dart';
 import 'match_stats_screen.dart';
 import 'match_settings_screen.dart';
+import 'widgets/change_player_dialog.dart';
 import 'widgets/court_panel.dart';
 import 'widgets/quick_event_panel.dart';
 import 'widgets/set_outcome_panel.dart';
@@ -50,6 +51,13 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
   int? get _selectedPlayerNumber => _state.selectedPlayerNumber;
   bool get _kayaServing => _state.kayaServing;
   List<CourtPlayer> get _playersAtPositions => _state.playersAtPositions;
+  List<CourtPlayer> get _benchPlayers {
+    final onCourtNumbers = _playersAtPositions.map((player) => player.number);
+    return _state.roster
+        .where((player) => !onCourtNumbers.contains(player.number))
+        .toList();
+  }
+
   List<MatchEvent> get _events => _state.events;
   MatchEvent? get _lastEvent => _state.lastEvent;
   bool get _canUndo => _engine.canUndo;
@@ -155,6 +163,25 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
 
   void _swapCourtEnds() {
     setState(_engine.swapCourtEnds);
+    _persistMatch();
+  }
+
+  Future<void> _changePlayer() async {
+    final substitution = await showDialog<CourtSubstitution>(
+      context: context,
+      builder: (context) => ChangePlayerDialog(
+        playersAtPositions: List.unmodifiable(_playersAtPositions),
+        benchPlayers: List.unmodifiable(_benchPlayers),
+      ),
+    );
+    if (!mounted || substitution == null) return;
+    HapticFeedback.selectionClick();
+    setState(
+      () => _engine.substitutePlayer(
+        playerOnCourtNumber: substitution.playerLeavingNumber,
+        substituteNumber: substitution.playerEnteringNumber,
+      ),
+    );
     _persistMatch();
   }
 
@@ -311,6 +338,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                       (compact ? 12 : 18),
                                   child: CourtPanel(
                                     playersAtPositions: _playersAtPositions,
+                                    benchPlayers: _benchPlayers,
                                     rotation: _rotation,
                                     rotationTurns: _rotationTurns,
                                     kayaServing: _kayaServing,
@@ -319,6 +347,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                     selectedPlayerNumber: _selectedPlayerNumber,
                                     compact: false,
                                     onSwapEnds: _swapCourtEnds,
+                                    onChangePlayers: _changePlayer,
                                     onCourtTap: _placeCourtMarker,
                                     onPlayerSelected: _selectPlayer,
                                   ),
@@ -332,6 +361,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                     pendingPlay: _pendingMarker != null,
                                     selectedPlayerName: playerNameForNumber(
                                       _selectedPlayerNumber,
+                                      players: _state.roster,
                                     ),
                                     onEventSelected: _recordEvent,
                                   ),
@@ -347,6 +377,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                 flex: 5,
                                 child: CourtPanel(
                                   playersAtPositions: _playersAtPositions,
+                                  benchPlayers: _benchPlayers,
                                   rotation: _rotation,
                                   rotationTurns: _rotationTurns,
                                   kayaServing: _kayaServing,
@@ -355,6 +386,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                   selectedPlayerNumber: _selectedPlayerNumber,
                                   compact: true,
                                   onSwapEnds: _swapCourtEnds,
+                                  onChangePlayers: _changePlayer,
                                   onCourtTap: _placeCourtMarker,
                                   onPlayerSelected: _selectPlayer,
                                 ),
@@ -368,6 +400,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                   pendingPlay: _pendingMarker != null,
                                   selectedPlayerName: playerNameForNumber(
                                     _selectedPlayerNumber,
+                                    players: _state.roster,
                                   ),
                                   onEventSelected: _recordEvent,
                                 ),
@@ -382,6 +415,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                 flex: 13,
                                 child: CourtPanel(
                                   playersAtPositions: _playersAtPositions,
+                                  benchPlayers: _benchPlayers,
                                   rotation: _rotation,
                                   rotationTurns: _rotationTurns,
                                   kayaServing: _kayaServing,
@@ -390,6 +424,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                   selectedPlayerNumber: _selectedPlayerNumber,
                                   compact: true,
                                   onSwapEnds: _swapCourtEnds,
+                                  onChangePlayers: _changePlayer,
                                   onCourtTap: _placeCourtMarker,
                                   onPlayerSelected: _selectPlayer,
                                 ),
@@ -403,6 +438,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                   pendingPlay: _pendingMarker != null,
                                   selectedPlayerName: playerNameForNumber(
                                     _selectedPlayerNumber,
+                                    players: _state.roster,
                                   ),
                                   onEventSelected: _recordEvent,
                                 ),
@@ -415,6 +451,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                 flex: 11,
                                 child: CourtPanel(
                                   playersAtPositions: _playersAtPositions,
+                                  benchPlayers: _benchPlayers,
                                   rotation: _rotation,
                                   rotationTurns: _rotationTurns,
                                   kayaServing: _kayaServing,
@@ -423,6 +460,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                   selectedPlayerNumber: _selectedPlayerNumber,
                                   compact: false,
                                   onSwapEnds: _swapCourtEnds,
+                                  onChangePlayers: _changePlayer,
                                   onCourtTap: _placeCourtMarker,
                                   onPlayerSelected: _selectPlayer,
                                 ),
@@ -436,6 +474,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                   pendingPlay: _pendingMarker != null,
                                   selectedPlayerName: playerNameForNumber(
                                     _selectedPlayerNumber,
+                                    players: _state.roster,
                                   ),
                                   onEventSelected: _recordEvent,
                                 ),

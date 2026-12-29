@@ -402,14 +402,13 @@ void main() {
   });
 
   test(
-    'match roster and starting six persist without changing live rotation',
+    'match roster and starting six update the active court immediately',
     () async {
       final matchId = await matches.createMatch(
         _draft(name: 'Roster recovery'),
       );
       final session = (await matches.loadMatch(matchId))!;
       final engine = MatchEngine()..restore(session.snapshot);
-      final currentPlayerAtPositionOne = engine.state.playersAtPositions.first;
       final reserve = const CourtPlayer(
         number: 18,
         name: 'Taylor Reserve',
@@ -437,12 +436,7 @@ void main() {
         isTrue,
       );
       expect(reopened.snapshot.state.startingLineup.first.number, 4);
-      // The current set already has rally records; lineup changes are for the
-      // next set and must not rewrite this live rotation.
-      expect(
-        reopened.snapshot.state.playersAtPositions.first.number,
-        currentPlayerAtPositionOne.number,
-      );
+      expect(reopened.snapshot.state.playersAtPositions.first.number, 4);
       final dbReserve =
           await (database.select(database.matchPlayers)..where(
                 (player) =>
@@ -462,6 +456,84 @@ void main() {
       expect(playerFour.startingPosition, 1);
     },
   );
+
+  test('court substitutions persist and update the next-set lineup', () async {
+    final matchId = await matches.createMatch(_draft(name: 'Substitution'));
+    final session = (await matches.loadMatch(matchId))!;
+    final engine = MatchEngine()..restore(session.snapshot);
+    final leavingPlayer = engine.state.playersAtPositions.first;
+    const enteringPlayer = CourtPlayer(
+      number: 18,
+      name: 'Taylor Reserve',
+      role: 'OH',
+    );
+
+    engine.updateConfiguration(
+      settings: engine.state.settings,
+      roster: [...engine.state.roster, enteringPlayer],
+      startingLineup: engine.state.startingLineup,
+    );
+    engine.substitutePlayer(
+      playerOnCourtNumber: leavingPlayer.number,
+      substituteNumber: enteringPlayer.number,
+    );
+    final secondPlayerLeaving = engine.state.playersAtPositions[2];
+    engine.substitutePlayer(
+      playerOnCourtNumber: secondPlayerLeaving.number,
+      substituteNumber: leavingPlayer.number,
+    );
+    await matches.saveSnapshot(matchId, engine.snapshot());
+
+    final reopened = (await matches.loadMatch(matchId))!;
+    expect(
+      reopened.snapshot.state.playersAtPositions.first.number,
+      enteringPlayer.number,
+    );
+    expect(
+      reopened.snapshot.state.startingLineup.first.number,
+      enteringPlayer.number,
+    );
+    expect(
+      reopened.snapshot.state.playersAtPositions[2].number,
+      leavingPlayer.number,
+    );
+    expect(
+      reopened.snapshot.state.startingLineup[2].number,
+      leavingPlayer.number,
+    );
+    expect(
+      reopened.snapshot.state.roster.any(
+        (player) => player.number == leavingPlayer.number,
+      ),
+      isTrue,
+    );
+    final enteringRow =
+        await (database.select(database.matchPlayers)..where(
+              (player) =>
+                  player.matchId.equals(matchId) &
+                  player.jerseyNumberSnapshot.equals(enteringPlayer.number),
+            ))
+            .getSingle();
+    final leavingRow =
+        await (database.select(database.matchPlayers)..where(
+              (player) =>
+                  player.matchId.equals(matchId) &
+                  player.jerseyNumberSnapshot.equals(leavingPlayer.number),
+            ))
+            .getSingle();
+    expect(enteringRow.startingPosition, 1);
+    expect(leavingRow.startingPosition, 3);
+    final secondLeavingRow =
+        await (database.select(database.matchPlayers)..where(
+              (player) =>
+                  player.matchId.equals(matchId) &
+                  player.jerseyNumberSnapshot.equals(
+                    secondPlayerLeaving.number,
+                  ),
+            ))
+            .getSingle();
+    expect(secondLeavingRow.startingPosition, isNull);
+  });
 
   test('event and undo history survive database close and reopen', () async {
     await database.close();

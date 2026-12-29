@@ -306,6 +306,7 @@ enum MatchUndoTarget {
   courtEnds,
   settings,
   nextSet,
+  substitution,
 }
 
 class MatchLogEntry {
