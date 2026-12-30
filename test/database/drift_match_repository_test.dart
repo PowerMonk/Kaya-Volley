@@ -635,6 +635,53 @@ void main() {
     expect(nextSet.state.playerChangesUsed, 0);
   });
 
+  test(
+    'timeout count and active countdown persist and reset per set',
+    () async {
+      final engine = MatchEngine();
+      engine.updateConfiguration(
+        settings: const MatchSettings(maxTimeoutsPerSet: 1, timeoutSeconds: 30),
+        roster: engine.state.roster,
+        startingLineup: engine.state.startingLineup,
+      );
+      final matchId = await matches.createMatch(
+        _draft(name: 'Timeout limit', snapshot: engine.snapshot()),
+      );
+      final active = MatchEngine()
+        ..restore((await matches.loadMatch(matchId))!.snapshot);
+      final timeoutStartedAt = DateTime.utc(2027, 1, 1, 12);
+
+      expect(active.startTimeout(startedAt: timeoutStartedAt), isTrue);
+      expect(active.state.timeoutsUsed, 1);
+      expect(
+        active.state.timeoutEndsAtMilliseconds,
+        timeoutStartedAt
+            .add(const Duration(seconds: 30))
+            .millisecondsSinceEpoch,
+      );
+      expect(active.startTimeout(startedAt: timeoutStartedAt), isFalse);
+      await matches.saveSnapshot(matchId, active.snapshot());
+
+      final reopened = (await matches.loadMatch(matchId))!;
+      expect(reopened.snapshot.state.timeoutsUsed, 1);
+      expect(
+        reopened.snapshot.state.timeoutEndsAtMilliseconds,
+        timeoutStartedAt
+            .add(const Duration(seconds: 30))
+            .millisecondsSinceEpoch,
+      );
+      expect(reopened.snapshot.state.settings.maxTimeoutsPerSet, 1);
+      expect(reopened.snapshot.state.settings.timeoutSeconds, 30);
+
+      final setCompleteState = reopened.snapshot.state.copy()
+        ..completedSetWinner = MatchTeam.kaya;
+      final nextSet = MatchEngine(initialState: setCompleteState);
+      expect(nextSet.startNextSet(MatchTeam.rival, CourtEnd.right), isTrue);
+      expect(nextSet.state.timeoutsUsed, 0);
+      expect(nextSet.state.timeoutEndsAtMilliseconds, isNull);
+    },
+  );
+
   test('event and undo history survive database close and reopen', () async {
     await database.close();
     temporaryDirectory = await Directory.systemTemp.createTemp(

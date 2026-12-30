@@ -117,6 +117,24 @@ class MatchEngine {
     _state.kayaEnd = _state.kayaEnd.opposite;
   }
 
+  bool startTimeout({required DateTime startedAt}) {
+    if (_state.completedSetWinner != null ||
+        _state.matchWinner != null ||
+        _state.timeoutEndsAtMilliseconds != null ||
+        _state.timeoutsUsed >= _state.settings.maxTimeoutsPerSet) {
+      return false;
+    }
+    _state.timeoutsUsed++;
+    _state.timeoutEndsAtMilliseconds = startedAt
+        .add(Duration(seconds: _state.settings.timeoutSeconds))
+        .millisecondsSinceEpoch;
+    return true;
+  }
+
+  void finishTimeout() {
+    _state.timeoutEndsAtMilliseconds = null;
+  }
+
   bool startNextSet(MatchTeam firstServer, CourtEnd kayaEnd) {
     if (_state.completedSetWinner == null || _state.matchWinner != null) {
       return false;
@@ -129,6 +147,8 @@ class MatchEngine {
     _state.rotationTurns = 0;
     _state.rivalRotation = 1;
     _state.playerChangesUsed = 0;
+    _state.timeoutsUsed = 0;
+    _state.timeoutEndsAtMilliseconds = null;
     _state.playersAtPositions = List.of(_state.startingLineup);
     _state.kayaServing = firstServer == MatchTeam.kaya;
     _state.firstServeTeamInSet = firstServer;

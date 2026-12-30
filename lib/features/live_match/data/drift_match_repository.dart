@@ -1418,6 +1418,8 @@ bool _sameRecoveryState(
       first.selectedPlayerNumber != second.selectedPlayerNumber ||
       first.nextLogEntryId != second.nextLogEntryId ||
       first.playerChangesUsed != second.playerChangesUsed ||
+      first.timeoutsUsed != second.timeoutsUsed ||
+      first.timeoutEndsAtMilliseconds != second.timeoutEndsAtMilliseconds ||
       first.completedSetWinner != second.completedSetWinner ||
       first.matchWinner != second.matchWinner ||
       first.settings.regularSetPoints != second.settings.regularSetPoints ||

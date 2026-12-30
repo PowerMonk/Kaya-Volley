@@ -26,6 +26,8 @@ class MatchState {
     required this.selectedPlayerNumber,
     required this.kayaServing,
     this.playerChangesUsed = 0,
+    this.timeoutsUsed = 0,
+    this.timeoutEndsAtMilliseconds,
     required Iterable<CourtPlayer> playersAtPositions,
     required Iterable<CourtPlayer> roster,
     required Iterable<CourtPlayer> startingLineup,
@@ -59,6 +61,8 @@ class MatchState {
   int? selectedPlayerNumber;
   bool kayaServing;
   int playerChangesUsed;
+  int timeoutsUsed;
+  int? timeoutEndsAtMilliseconds;
   List<CourtPlayer> playersAtPositions;
   List<CourtPlayer> roster;
   List<CourtPlayer> startingLineup;
@@ -117,6 +121,8 @@ class MatchState {
     selectedPlayerNumber: selectedPlayerNumber,
     kayaServing: kayaServing,
     playerChangesUsed: playerChangesUsed,
+    timeoutsUsed: timeoutsUsed,
+    timeoutEndsAtMilliseconds: timeoutEndsAtMilliseconds,
     playersAtPositions: playersAtPositions,
     roster: roster,
     startingLineup: startingLineup,
@@ -251,6 +257,8 @@ class MatchState {
     'selectedPlayerNumber': selectedPlayerNumber,
     'kayaServing': kayaServing,
     'playerChangesUsed': playerChangesUsed,
+    'timeoutsUsed': timeoutsUsed,
+    'timeoutEndsAtMilliseconds': timeoutEndsAtMilliseconds,
     'playersAtPositions': playersAtPositions
         .map((player) => player.toJson())
         .toList(),
@@ -329,6 +337,8 @@ class MatchState {
       selectedPlayerNumber: json['selectedPlayerNumber'] as int?,
       kayaServing: json['kayaServing']! as bool,
       playerChangesUsed: json['playerChangesUsed'] as int? ?? 0,
+      timeoutsUsed: json['timeoutsUsed'] as int? ?? 0,
+      timeoutEndsAtMilliseconds: json['timeoutEndsAtMilliseconds'] as int?,
       playersAtPositions: playersAtPositions,
       roster: roster,
       startingLineup: startingLineup,

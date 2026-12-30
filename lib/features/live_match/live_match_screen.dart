@@ -16,6 +16,7 @@ import 'widgets/change_player_dialog.dart';
 import 'widgets/court_panel.dart';
 import 'widgets/quick_event_panel.dart';
 import 'widgets/set_outcome_panel.dart';
+import 'widgets/timeout_countdown_overlay.dart';
 
 class LiveMatchScreen extends StatefulWidget {
   const LiveMatchScreen({required this.repository, super.key});
@@ -34,6 +35,9 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
   bool _isReady = false;
   String? _persistenceError;
   bool _fullCourtMode = false;
+  bool _showTimeoutOverlay = false;
+  Timer? _timeoutTicker;
+  int _lastTimeoutDisplayedSecond = -1;
   MatchState get _state => _engine.state;
   int get _kayaPoints => _state.kayaPoints;
   int get _rivalPoints => _state.rivalPoints;
@@ -42,6 +46,16 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
   int get _setNumber => _state.setNumber;
   int get _rotation => _state.rotation;
   int get _rotationTurns => _state.rotationTurns;
+  int get _timeoutsUsed => _state.timeoutsUsed;
+  bool get _timeoutActive => _state.timeoutEndsAtMilliseconds != null;
+  int get _remainingTimeoutSeconds {
+    final endsAt = _state.timeoutEndsAtMilliseconds;
+    if (endsAt == null) return 0;
+    final milliseconds = endsAt - DateTime.now().millisecondsSinceEpoch;
+    if (milliseconds <= 0) return 0;
+    return (milliseconds + 999) ~/ 1000;
+  }
+
   CourtEnd get _kayaEnd => _state.kayaEnd;
   MatchSettings get _settings => _state.settings;
   MatchTeam get _firstServeTeamInSet => _state.firstServeTeamInSet;
@@ -68,6 +82,12 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
     _engine = MatchEngine();
     _repository = widget.repository;
     unawaited(_restoreMatch());
+  }
+
+  @override
+  void dispose() {
+    _timeoutTicker?.cancel();
+    super.dispose();
   }
 
   Future<void> _restoreMatch() async {
@@ -102,6 +122,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
           ),
         );
       }
+      _resumeTimeoutIfActive();
     } catch (error) {
       _persistenceError = error.toString();
     } finally {
@@ -200,10 +221,115 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
     }
   }
 
+  Future<void> _requestTimeout() async {
+    if (_timeoutActive || _timeoutsUsed >= _settings.maxTimeoutsPerSet) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('Start timeout?'),
+        content: Text(
+          'Start a ${_settings.timeoutSeconds}-second timeout? '
+          'This will use timeout ${_timeoutsUsed + 1} of '
+          '${_settings.maxTimeoutsPerSet} for this set.',
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey('cancel-timeout'),
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('NO'),
+          ),
+          FilledButton(
+            key: const ValueKey('confirm-timeout'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('YES'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+
+    var started = false;
+    setState(() {
+      started = _engine.startTimeout(startedAt: DateTime.now());
+      if (started) {
+        _showTimeoutOverlay = true;
+        _lastTimeoutDisplayedSecond = _remainingTimeoutSeconds;
+      }
+    });
+    if (!started) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('The timeout limit for this set has been reached.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    _startTimeoutTicker();
+    _persistMatch();
+  }
+
+  void _resumeTimeoutIfActive() {
+    if (!_timeoutActive) return;
+    final remaining = _remainingTimeoutSeconds;
+    if (remaining <= 0) {
+      _engine.finishTimeout();
+      _persistMatch();
+      return;
+    }
+    _showTimeoutOverlay = true;
+    _lastTimeoutDisplayedSecond = remaining;
+    _startTimeoutTicker();
+  }
+
+  void _startTimeoutTicker() {
+    _timeoutTicker?.cancel();
+    _timeoutTicker = Timer.periodic(
+      const Duration(milliseconds: 250),
+      (_) => _refreshTimeout(),
+    );
+  }
+
+  void _refreshTimeout() {
+    if (!mounted) return;
+    if (!_timeoutActive) {
+      _timeoutTicker?.cancel();
+      _timeoutTicker = null;
+      return;
+    }
+    final remaining = _remainingTimeoutSeconds;
+    if (remaining <= 0) {
+      setState(() {
+        _engine.finishTimeout();
+        _showTimeoutOverlay = false;
+      });
+      _timeoutTicker?.cancel();
+      _timeoutTicker = null;
+      _persistMatch();
+    } else if (_showTimeoutOverlay &&
+        remaining != _lastTimeoutDisplayedSecond) {
+      _lastTimeoutDisplayedSecond = remaining;
+      setState(() {});
+    }
+  }
+
+  void _dismissTimeoutOverlay() {
+    if (!_showTimeoutOverlay) return;
+    setState(() => _showTimeoutOverlay = false);
+  }
+
   void _startNextSet(MatchTeam firstServer, CourtEnd kayaEnd) {
     var changed = false;
-    setState(() => changed = _engine.startNextSet(firstServer, kayaEnd));
-    if (changed) _persistMatch();
+    setState(() {
+      changed = _engine.startNextSet(firstServer, kayaEnd);
+      if (changed) _showTimeoutOverlay = false;
+    });
+    if (changed) {
+      _timeoutTicker?.cancel();
+      _timeoutTicker = null;
+      _persistMatch();
+    }
   }
 
   Future<void> _openSettings() async {
@@ -295,224 +421,266 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
     }
     return Scaffold(
       body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final courtFirst = constraints.maxWidth <= 1180;
-            final phone = MediaQuery.sizeOf(context).shortestSide < 600;
-            final showCourtLayoutToggle = constraints.maxWidth <= 1180;
-            final compact = phone || constraints.maxWidth <= 1180;
-            return Column(
-              children: [
-                _MatchHeader(
-                  compact: compact,
-                  kayaPoints: _kayaPoints,
-                  rivalPoints: _rivalPoints,
-                  kayaSets: _kayaSets,
-                  rivalSets: _rivalSets,
-                  setNumber: _setNumber,
-                  canUndo: _canUndo,
-                  onUndo: _undo,
-                  onStats: _openStats,
-                  onHeatmap: _openHeatmap,
-                  onSettings: _openSettings,
-                  showCourtLayoutToggle: showCourtLayoutToggle,
-                  fullCourtMode: _fullCourtMode,
-                  onToggleCourtLayout: () =>
-                      setState(() => _fullCourtMode = !_fullCourtMode),
-                ),
-                Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      compact ? 12 : 20,
-                      0,
-                      compact ? 12 : 20,
-                      compact ? 12 : 18,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final courtFirst = constraints.maxWidth <= 1180;
+                final phone = MediaQuery.sizeOf(context).shortestSide < 600;
+                final showCourtLayoutToggle = constraints.maxWidth <= 1180;
+                final compact = phone || constraints.maxWidth <= 1180;
+                return Column(
+                  children: [
+                    _MatchHeader(
+                      compact: compact,
+                      kayaPoints: _kayaPoints,
+                      rivalPoints: _rivalPoints,
+                      kayaSets: _kayaSets,
+                      rivalSets: _rivalSets,
+                      setNumber: _setNumber,
+                      canUndo: _canUndo,
+                      onUndo: _undo,
+                      onStats: _openStats,
+                      onHeatmap: _openHeatmap,
+                      onSettings: _openSettings,
+                      showCourtLayoutToggle: showCourtLayoutToggle,
+                      fullCourtMode: _fullCourtMode,
+                      onToggleCourtLayout: () =>
+                          setState(() => _fullCourtMode = !_fullCourtMode),
                     ),
-                    child: _matchWinner != null || _completedSetWinner != null
-                        ? SetOutcomePanel(
-                            setNumber: _setNumber,
-                            kayaPoints: _kayaPoints,
-                            rivalPoints: _rivalPoints,
-                            kayaSets: _kayaSets,
-                            rivalSets: _rivalSets,
-                            setWinner: _completedSetWinner ?? _matchWinner!,
-                            matchWinner: _matchWinner,
-                            nextSetFirstServer: _firstServeTeamInSet.opposite,
-                            nextSetKayaEnd: _kayaEnd.opposite,
-                            onStartNextSet: _startNextSet,
-                          )
-                        : showCourtLayoutToggle && _fullCourtMode
-                        ? SingleChildScrollView(
-                            key: const ValueKey('phone-full-court-scroll'),
-                            child: Column(
-                              children: [
-                                SizedBox(
-                                  height:
-                                      constraints.maxHeight -
-                                      (compact ? 62 : 76) -
-                                      (compact ? 12 : 18),
-                                  child: CourtPanel(
-                                    playersAtPositions: _playersAtPositions,
-                                    benchPlayers: _benchPlayers,
-                                    rotation: _rotation,
-                                    rotationTurns: _rotationTurns,
-                                    kayaServing: _kayaServing,
-                                    playerChangesUsed: _state.playerChangesUsed,
-                                    maximumPlayerChanges:
-                                        _settings.maxPlayerChanges,
-                                    kayaEnd: _kayaEnd,
-                                    pendingMarker: _pendingMarker,
-                                    selectedPlayerNumber: _selectedPlayerNumber,
-                                    compact: false,
-                                    onSwapEnds: _swapCourtEnds,
-                                    onChangePlayers: _changePlayer,
-                                    onCourtTap: _placeCourtMarker,
-                                    onPlayerSelected: _selectPlayer,
-                                  ),
-                                ),
-                                const SizedBox(height: 10),
-                                SizedBox(
-                                  height: 170,
-                                  child: QuickEventPanel(
-                                    layout: EventPadLayout.fullCourtBar,
-                                    lastEvent: _lastEvent,
-                                    pendingPlay: _pendingMarker != null,
-                                    selectedPlayerName: playerNameForNumber(
-                                      _selectedPlayerNumber,
-                                      players: _state.roster,
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          compact ? 12 : 20,
+                          0,
+                          compact ? 12 : 20,
+                          compact ? 12 : 18,
+                        ),
+                        child:
+                            _matchWinner != null || _completedSetWinner != null
+                            ? SetOutcomePanel(
+                                setNumber: _setNumber,
+                                kayaPoints: _kayaPoints,
+                                rivalPoints: _rivalPoints,
+                                kayaSets: _kayaSets,
+                                rivalSets: _rivalSets,
+                                setWinner: _completedSetWinner ?? _matchWinner!,
+                                matchWinner: _matchWinner,
+                                nextSetFirstServer:
+                                    _firstServeTeamInSet.opposite,
+                                nextSetKayaEnd: _kayaEnd.opposite,
+                                onStartNextSet: _startNextSet,
+                              )
+                            : showCourtLayoutToggle && _fullCourtMode
+                            ? SingleChildScrollView(
+                                key: const ValueKey('phone-full-court-scroll'),
+                                child: Column(
+                                  children: [
+                                    SizedBox(
+                                      height:
+                                          constraints.maxHeight -
+                                          (compact ? 62 : 76) -
+                                          (compact ? 12 : 18),
+                                      child: CourtPanel(
+                                        playersAtPositions: _playersAtPositions,
+                                        benchPlayers: _benchPlayers,
+                                        rotation: _rotation,
+                                        rotationTurns: _rotationTurns,
+                                        kayaServing: _kayaServing,
+                                        playerChangesUsed:
+                                            _state.playerChangesUsed,
+                                        maximumPlayerChanges:
+                                            _settings.maxPlayerChanges,
+                                        timeoutsUsed: _timeoutsUsed,
+                                        maximumTimeouts:
+                                            _settings.maxTimeoutsPerSet,
+                                        timeoutActive: _timeoutActive,
+                                        kayaEnd: _kayaEnd,
+                                        pendingMarker: _pendingMarker,
+                                        selectedPlayerNumber:
+                                            _selectedPlayerNumber,
+                                        compact: false,
+                                        onSwapEnds: _swapCourtEnds,
+                                        onChangePlayers: _changePlayer,
+                                        onTimeout: _requestTimeout,
+                                        onCourtTap: _placeCourtMarker,
+                                        onPlayerSelected: _selectPlayer,
+                                      ),
                                     ),
-                                    onEventSelected: _recordEvent,
+                                    const SizedBox(height: 10),
+                                    SizedBox(
+                                      height: 170,
+                                      child: QuickEventPanel(
+                                        layout: EventPadLayout.fullCourtBar,
+                                        lastEvent: _lastEvent,
+                                        pendingPlay: _pendingMarker != null,
+                                        selectedPlayerName: playerNameForNumber(
+                                          _selectedPlayerNumber,
+                                          players: _state.roster,
+                                        ),
+                                        onEventSelected: _recordEvent,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            : phone
+                            ? Row(
+                                key: const ValueKey('phone-court-layout'),
+                                children: [
+                                  Expanded(
+                                    flex: 5,
+                                    child: CourtPanel(
+                                      playersAtPositions: _playersAtPositions,
+                                      benchPlayers: _benchPlayers,
+                                      rotation: _rotation,
+                                      rotationTurns: _rotationTurns,
+                                      kayaServing: _kayaServing,
+                                      playerChangesUsed:
+                                          _state.playerChangesUsed,
+                                      maximumPlayerChanges:
+                                          _settings.maxPlayerChanges,
+                                      timeoutsUsed: _timeoutsUsed,
+                                      maximumTimeouts:
+                                          _settings.maxTimeoutsPerSet,
+                                      timeoutActive: _timeoutActive,
+                                      kayaEnd: _kayaEnd,
+                                      pendingMarker: _pendingMarker,
+                                      selectedPlayerNumber:
+                                          _selectedPlayerNumber,
+                                      compact: true,
+                                      onSwapEnds: _swapCourtEnds,
+                                      onChangePlayers: _changePlayer,
+                                      onTimeout: _requestTimeout,
+                                      onCourtTap: _placeCourtMarker,
+                                      onPlayerSelected: _selectPlayer,
+                                    ),
                                   ),
-                                ),
-                              ],
-                            ),
-                          )
-                        : phone
-                        ? Row(
-                            key: const ValueKey('phone-court-layout'),
-                            children: [
-                              Expanded(
-                                flex: 5,
-                                child: CourtPanel(
-                                  playersAtPositions: _playersAtPositions,
-                                  benchPlayers: _benchPlayers,
-                                  rotation: _rotation,
-                                  rotationTurns: _rotationTurns,
-                                  kayaServing: _kayaServing,
-                                  playerChangesUsed: _state.playerChangesUsed,
-                                  maximumPlayerChanges:
-                                      _settings.maxPlayerChanges,
-                                  kayaEnd: _kayaEnd,
-                                  pendingMarker: _pendingMarker,
-                                  selectedPlayerNumber: _selectedPlayerNumber,
-                                  compact: true,
-                                  onSwapEnds: _swapCourtEnds,
-                                  onChangePlayers: _changePlayer,
-                                  onCourtTap: _placeCourtMarker,
-                                  onPlayerSelected: _selectPlayer,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                flex: 1,
-                                child: QuickEventPanel(
-                                  layout: EventPadLayout.phoneRail,
-                                  lastEvent: _lastEvent,
-                                  pendingPlay: _pendingMarker != null,
-                                  selectedPlayerName: playerNameForNumber(
-                                    _selectedPlayerNumber,
-                                    players: _state.roster,
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    flex: 1,
+                                    child: QuickEventPanel(
+                                      layout: EventPadLayout.phoneRail,
+                                      lastEvent: _lastEvent,
+                                      pendingPlay: _pendingMarker != null,
+                                      selectedPlayerName: playerNameForNumber(
+                                        _selectedPlayerNumber,
+                                        players: _state.roster,
+                                      ),
+                                      onEventSelected: _recordEvent,
+                                    ),
                                   ),
-                                  onEventSelected: _recordEvent,
-                                ),
-                              ),
-                            ],
-                          )
-                        : courtFirst
-                        ? Column(
-                            key: const ValueKey('tablet-court-layout'),
-                            children: [
-                              Expanded(
-                                flex: 13,
-                                child: CourtPanel(
-                                  playersAtPositions: _playersAtPositions,
-                                  benchPlayers: _benchPlayers,
-                                  rotation: _rotation,
-                                  rotationTurns: _rotationTurns,
-                                  kayaServing: _kayaServing,
-                                  playerChangesUsed: _state.playerChangesUsed,
-                                  maximumPlayerChanges:
-                                      _settings.maxPlayerChanges,
-                                  kayaEnd: _kayaEnd,
-                                  pendingMarker: _pendingMarker,
-                                  selectedPlayerNumber: _selectedPlayerNumber,
-                                  compact: true,
-                                  onSwapEnds: _swapCourtEnds,
-                                  onChangePlayers: _changePlayer,
-                                  onCourtTap: _placeCourtMarker,
-                                  onPlayerSelected: _selectPlayer,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Expanded(
-                                flex: 7,
-                                child: QuickEventPanel(
-                                  layout: EventPadLayout.bottomBar,
-                                  lastEvent: _lastEvent,
-                                  pendingPlay: _pendingMarker != null,
-                                  selectedPlayerName: playerNameForNumber(
-                                    _selectedPlayerNumber,
-                                    players: _state.roster,
+                                ],
+                              )
+                            : courtFirst
+                            ? Column(
+                                key: const ValueKey('tablet-court-layout'),
+                                children: [
+                                  Expanded(
+                                    flex: 13,
+                                    child: CourtPanel(
+                                      playersAtPositions: _playersAtPositions,
+                                      benchPlayers: _benchPlayers,
+                                      rotation: _rotation,
+                                      rotationTurns: _rotationTurns,
+                                      kayaServing: _kayaServing,
+                                      playerChangesUsed:
+                                          _state.playerChangesUsed,
+                                      maximumPlayerChanges:
+                                          _settings.maxPlayerChanges,
+                                      timeoutsUsed: _timeoutsUsed,
+                                      maximumTimeouts:
+                                          _settings.maxTimeoutsPerSet,
+                                      timeoutActive: _timeoutActive,
+                                      kayaEnd: _kayaEnd,
+                                      pendingMarker: _pendingMarker,
+                                      selectedPlayerNumber:
+                                          _selectedPlayerNumber,
+                                      compact: true,
+                                      onSwapEnds: _swapCourtEnds,
+                                      onChangePlayers: _changePlayer,
+                                      onTimeout: _requestTimeout,
+                                      onCourtTap: _placeCourtMarker,
+                                      onPlayerSelected: _selectPlayer,
+                                    ),
                                   ),
-                                  onEventSelected: _recordEvent,
-                                ),
-                              ),
-                            ],
-                          )
-                        : Row(
-                            children: [
-                              Expanded(
-                                flex: 11,
-                                child: CourtPanel(
-                                  playersAtPositions: _playersAtPositions,
-                                  benchPlayers: _benchPlayers,
-                                  rotation: _rotation,
-                                  rotationTurns: _rotationTurns,
-                                  kayaServing: _kayaServing,
-                                  playerChangesUsed: _state.playerChangesUsed,
-                                  maximumPlayerChanges:
-                                      _settings.maxPlayerChanges,
-                                  kayaEnd: _kayaEnd,
-                                  pendingMarker: _pendingMarker,
-                                  selectedPlayerNumber: _selectedPlayerNumber,
-                                  compact: false,
-                                  onSwapEnds: _swapCourtEnds,
-                                  onChangePlayers: _changePlayer,
-                                  onCourtTap: _placeCourtMarker,
-                                  onPlayerSelected: _selectPlayer,
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                flex: 9,
-                                child: QuickEventPanel(
-                                  layout: EventPadLayout.sidePanel,
-                                  lastEvent: _lastEvent,
-                                  pendingPlay: _pendingMarker != null,
-                                  selectedPlayerName: playerNameForNumber(
-                                    _selectedPlayerNumber,
-                                    players: _state.roster,
+                                  const SizedBox(height: 8),
+                                  Expanded(
+                                    flex: 7,
+                                    child: QuickEventPanel(
+                                      layout: EventPadLayout.bottomBar,
+                                      lastEvent: _lastEvent,
+                                      pendingPlay: _pendingMarker != null,
+                                      selectedPlayerName: playerNameForNumber(
+                                        _selectedPlayerNumber,
+                                        players: _state.roster,
+                                      ),
+                                      onEventSelected: _recordEvent,
+                                    ),
                                   ),
-                                  onEventSelected: _recordEvent,
-                                ),
+                                ],
+                              )
+                            : Row(
+                                children: [
+                                  Expanded(
+                                    flex: 11,
+                                    child: CourtPanel(
+                                      playersAtPositions: _playersAtPositions,
+                                      benchPlayers: _benchPlayers,
+                                      rotation: _rotation,
+                                      rotationTurns: _rotationTurns,
+                                      kayaServing: _kayaServing,
+                                      playerChangesUsed:
+                                          _state.playerChangesUsed,
+                                      maximumPlayerChanges:
+                                          _settings.maxPlayerChanges,
+                                      timeoutsUsed: _timeoutsUsed,
+                                      maximumTimeouts:
+                                          _settings.maxTimeoutsPerSet,
+                                      timeoutActive: _timeoutActive,
+                                      kayaEnd: _kayaEnd,
+                                      pendingMarker: _pendingMarker,
+                                      selectedPlayerNumber:
+                                          _selectedPlayerNumber,
+                                      compact: false,
+                                      onSwapEnds: _swapCourtEnds,
+                                      onChangePlayers: _changePlayer,
+                                      onTimeout: _requestTimeout,
+                                      onCourtTap: _placeCourtMarker,
+                                      onPlayerSelected: _selectPlayer,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 14),
+                                  Expanded(
+                                    flex: 9,
+                                    child: QuickEventPanel(
+                                      layout: EventPadLayout.sidePanel,
+                                      lastEvent: _lastEvent,
+                                      pendingPlay: _pendingMarker != null,
+                                      selectedPlayerName: playerNameForNumber(
+                                        _selectedPlayerNumber,
+                                        players: _state.roster,
+                                      ),
+                                      onEventSelected: _recordEvent,
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
-                  ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+            if (_showTimeoutOverlay && _remainingTimeoutSeconds > 0)
+              Positioned.fill(
+                child: TimeoutCountdownOverlay(
+                  remainingSeconds: _remainingTimeoutSeconds,
+                  onDismiss: _dismissTimeoutOverlay,
                 ),
-              ],
-            );
-          },
+              ),
+          ],
         ),
       ),
     );
