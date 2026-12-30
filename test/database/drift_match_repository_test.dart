@@ -212,6 +212,7 @@ void main() {
       expect(loadedMatch.snapshot.state.settings.maxPlayerChanges, 6);
       expect(loadedMatch.snapshot.state.settings.maxTimeoutsPerSet, 2);
       expect(loadedMatch.snapshot.state.settings.timeoutSeconds, 30);
+      expect(loadedMatch.snapshot.state.settings.matchSetCount, 5);
       expect(
         migratedKayaPlayers.map((player) => player.startingPosition).toSet(),
         {1, 2, 3, 4, 5, 6},
@@ -635,12 +636,62 @@ void main() {
     expect(nextSet.state.playerChangesUsed, 0);
   });
 
+  test('odd match set count controls deciding points and match victory', () {
+    final oneSetState = MatchState.demo()
+      ..settings = const MatchSettings(
+        matchSetCount: 1,
+        regularSetPoints: 25,
+        decidingSetPoints: 15,
+      )
+      ..kayaSets = 0
+      ..rivalSets = 0
+      ..setNumber = 1
+      ..kayaPoints = 14
+      ..rivalPoints = 13
+      ..completedSets = []
+      ..logEntries = []
+      ..nextLogEntryId = 1;
+    final oneSet = MatchEngine(initialState: oneSetState);
+
+    expect(oneSet.state.settings.targetForSet(1), 15);
+    expect(oneSet.recordEvent(MatchEventType.kayaPoint), isTrue);
+    expect(oneSet.state.completedSetWinner, MatchTeam.kaya);
+    expect(oneSet.state.kayaSets, 1);
+    expect(oneSet.state.matchWinner, MatchTeam.kaya);
+
+    final bestOfThreeState = MatchState.demo()
+      ..settings = const MatchSettings(
+        matchSetCount: 3,
+        regularSetPoints: 25,
+        decidingSetPoints: 15,
+      )
+      ..kayaSets = 1
+      ..rivalSets = 1
+      ..setNumber = 3
+      ..kayaPoints = 14
+      ..rivalPoints = 13
+      ..completedSets = []
+      ..logEntries = []
+      ..nextLogEntryId = 1;
+    final bestOfThree = MatchEngine(initialState: bestOfThreeState);
+
+    expect(bestOfThree.state.settings.targetForSet(2), 25);
+    expect(bestOfThree.state.settings.targetForSet(3), 15);
+    expect(bestOfThree.recordEvent(MatchEventType.kayaPoint), isTrue);
+    expect(bestOfThree.state.kayaSets, 2);
+    expect(bestOfThree.state.matchWinner, MatchTeam.kaya);
+  });
+
   test(
     'timeout count and active countdown persist and reset per set',
     () async {
       final engine = MatchEngine();
       engine.updateConfiguration(
-        settings: const MatchSettings(maxTimeoutsPerSet: 1, timeoutSeconds: 30),
+        settings: const MatchSettings(
+          maxTimeoutsPerSet: 1,
+          timeoutSeconds: 30,
+          matchSetCount: 3,
+        ),
         roster: engine.state.roster,
         startingLineup: engine.state.startingLineup,
       );
@@ -694,6 +745,7 @@ void main() {
       );
       expect(reopened.snapshot.state.settings.maxTimeoutsPerSet, 1);
       expect(reopened.snapshot.state.settings.timeoutSeconds, 30);
+      expect(reopened.snapshot.state.settings.matchSetCount, 3);
 
       final setCompleteState = reopened.snapshot.state.copy()
         ..completedSetWinner = MatchTeam.kaya;

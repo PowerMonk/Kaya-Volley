@@ -14,12 +14,14 @@ class MatchSettings {
     this.maxPlayerChanges = 6,
     this.maxTimeoutsPerSet = 2,
     this.timeoutSeconds = 30,
+    this.matchSetCount = 5,
   }) : assert(regularSetPoints > 0),
        assert(decidingSetPoints > 0),
        assert(maxExtraPoints == null || maxExtraPoints >= 0),
        assert(maxPlayerChanges >= 0),
        assert(maxTimeoutsPerSet >= 0),
-       assert(timeoutSeconds > 0);
+       assert(timeoutSeconds > 0),
+       assert(matchSetCount > 0 && matchSetCount % 2 == 1);
 
   final int regularSetPoints;
   final int decidingSetPoints;
@@ -28,9 +30,12 @@ class MatchSettings {
   final int maxPlayerChanges;
   final int maxTimeoutsPerSet;
   final int timeoutSeconds;
+  final int matchSetCount;
+
+  int get setsToWin => matchSetCount ~/ 2 + 1;
 
   int targetForSet(int setNumber) =>
-      setNumber == 5 ? decidingSetPoints : regularSetPoints;
+      setNumber == matchSetCount ? decidingSetPoints : regularSetPoints;
 
   MatchTeam? winnerForSet({
     required int setNumber,

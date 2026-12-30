@@ -620,6 +620,8 @@ class _CourtEventPanel extends StatelessWidget {
             title: 'POINT LOCATION',
           ),
           const SizedBox(height: 8),
+          _HistoryScoreboard(event: event),
+          const SizedBox(height: 8),
           Expanded(
             child: Center(child: RallyCourtMap(location: location)),
           ),
@@ -641,6 +643,104 @@ class _CourtEventPanel extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _HistoryScoreboard extends StatelessWidget {
+  const _HistoryScoreboard({required this.event});
+
+  final MatchEvent? event;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: KayaColors.canvas,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _HistoryScoreValue(
+              teamLabel: 'KAYA',
+              score: event?.kayaPointsAfter,
+              color: KayaColors.olive,
+              alignEnd: false,
+            ),
+          ),
+          Container(width: 1, height: 34, color: KayaColors.line),
+          Expanded(
+            child: _HistoryScoreValue(
+              teamLabel: 'RIVAL',
+              score: event?.rivalPointsAfter,
+              color: KayaColors.orange,
+              alignEnd: true,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HistoryScoreValue extends StatelessWidget {
+  const _HistoryScoreValue({
+    required this.teamLabel,
+    required this.score,
+    required this.color,
+    required this.alignEnd,
+  });
+
+  final String teamLabel;
+  final int? score;
+  final Color color;
+  final bool alignEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: alignEnd
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
+      children: [
+        Text(
+          teamLabel,
+          style: TextStyle(
+            color: color,
+            fontSize: 7,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 0.6,
+          ),
+        ),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 280),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, animation) => FadeTransition(
+            opacity: animation,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.28),
+                end: Offset.zero,
+              ).animate(animation),
+              child: child,
+            ),
+          ),
+          child: Text(
+            score?.toString() ?? '—',
+            key: ValueKey('$teamLabel-${score ?? 'none'}'),
+            style: TextStyle(
+              color: color,
+              fontSize: 19,
+              height: 1,
+              fontWeight: FontWeight.w900,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -800,6 +900,7 @@ class _SelectedEventSummary extends StatelessWidget {
         event.kayaPointsAfter == null || event.rivalPointsAfter == null
         ? 'Score unavailable'
         : '${event.kayaPointsAfter}–${event.rivalPointsAfter}';
+    final outcomeColor = _pointDescriptionColor(event.pointWinner, item.undone);
     final serverName = playerNameForNumber(
       event.serverNumberAtStart,
       players: players,
@@ -842,7 +943,7 @@ class _SelectedEventSummary extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: item.undone ? KayaColors.orange : KayaColors.muted,
+                  color: outcomeColor,
                   fontSize: 8,
                   fontWeight: FontWeight.w700,
                 ),
@@ -903,6 +1004,7 @@ class _HistoryEventTile extends StatelessWidget {
         event.pointWinner == MatchTeam.kaya ? 'Kaya point' : 'Rival point',
       if (item.undone) 'Undone',
     ].join(' · ');
+    final eventColor = _pointDescriptionColor(event.pointWinner, item.undone);
     return Material(
       color: selected ? KayaColors.blueSoft : Colors.transparent,
       borderRadius: BorderRadius.circular(10),
@@ -938,7 +1040,9 @@ class _HistoryEventTile extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: KayaColors.ink,
+                        color: event.pointWinner == null
+                            ? KayaColors.ink
+                            : eventColor,
                         fontSize: 8,
                         fontWeight: selected
                             ? FontWeight.w900
@@ -952,8 +1056,10 @@ class _HistoryEventTile extends StatelessWidget {
                       subtitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: KayaColors.muted,
+                      style: TextStyle(
+                        color: event.pointWinner == null
+                            ? KayaColors.muted
+                            : eventColor,
                         fontSize: 7,
                         fontWeight: FontWeight.w600,
                       ),
@@ -979,6 +1085,15 @@ BoxDecoration _historyPanelDecoration() => BoxDecoration(
   borderRadius: BorderRadius.circular(17),
   border: Border.all(color: KayaColors.line),
 );
+
+Color _pointDescriptionColor(MatchTeam? winner, bool undone) {
+  if (undone) return KayaColors.muted;
+  return switch (winner) {
+    MatchTeam.kaya => KayaColors.olive,
+    MatchTeam.rival => KayaColors.orange,
+    null => KayaColors.muted,
+  };
+}
 
 class _HistoryPanelTitle extends StatelessWidget {
   const _HistoryPanelTitle({required this.icon, required this.title});

@@ -6,6 +6,7 @@ import '../models/live_match.dart';
 class SetOutcomePanel extends StatefulWidget {
   const SetOutcomePanel({
     required this.setNumber,
+    required this.matchSetCount,
     required this.kayaPoints,
     required this.rivalPoints,
     required this.kayaSets,
@@ -15,10 +16,12 @@ class SetOutcomePanel extends StatefulWidget {
     required this.nextSetFirstServer,
     required this.nextSetKayaEnd,
     required this.onStartNextSet,
+    required this.onViewHistory,
     super.key,
   });
 
   final int setNumber;
+  final int matchSetCount;
   final int kayaPoints;
   final int rivalPoints;
   final int kayaSets;
@@ -28,6 +31,7 @@ class SetOutcomePanel extends StatefulWidget {
   final MatchTeam nextSetFirstServer;
   final CourtEnd nextSetKayaEnd;
   final void Function(MatchTeam firstServer, CourtEnd kayaEnd) onStartNextSet;
+  final VoidCallback onViewHistory;
 
   @override
   State<SetOutcomePanel> createState() => _SetOutcomePanelState();
@@ -60,7 +64,7 @@ class _SetOutcomePanelState extends State<SetOutcomePanel> {
     final compact = size.shortestSide < 600 || size.width < 760;
     final finished = widget.matchWinner != null;
     final nextSetNumber = widget.setNumber + 1;
-    final decidingSet = nextSetNumber == 5;
+    final decidingSet = nextSetNumber == widget.matchSetCount;
     final winnerName = _teamName(widget.setWinner);
 
     return Center(
@@ -215,6 +219,17 @@ class _SetOutcomePanelState extends State<SetOutcomePanel> {
                     color: KayaColors.muted,
                     fontSize: 11,
                     height: 1.35,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  height: 46,
+                  child: FilledButton.icon(
+                    key: const ValueKey('return-to-match-history'),
+                    onPressed: widget.onViewHistory,
+                    icon: const Icon(Icons.history_rounded),
+                    label: const Text('BACK TO MATCH HISTORY'),
                   ),
                 ),
               ],

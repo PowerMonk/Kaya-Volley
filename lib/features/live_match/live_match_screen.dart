@@ -483,6 +483,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                             _matchWinner != null || _completedSetWinner != null
                             ? SetOutcomePanel(
                                 setNumber: _setNumber,
+                                matchSetCount: _settings.matchSetCount,
                                 kayaPoints: _kayaPoints,
                                 rivalPoints: _rivalPoints,
                                 kayaSets: _kayaSets,
@@ -493,6 +494,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                     _firstServeTeamInSet.opposite,
                                 nextSetKayaEnd: _kayaEnd.opposite,
                                 onStartNextSet: _startNextSet,
+                                onViewHistory: _openMatchHistory,
                               )
                             : showCourtLayoutToggle && _fullCourtMode
                             ? SingleChildScrollView(

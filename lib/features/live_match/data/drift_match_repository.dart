@@ -161,6 +161,7 @@ class DriftMatchRepository implements MatchRepository {
             maxPlayerChanges: Value(state.settings.maxPlayerChanges),
             maxTimeoutsPerSet: Value(state.settings.maxTimeoutsPerSet),
             timeoutSeconds: Value(state.settings.timeoutSeconds),
+            matchSetCount: Value(state.settings.matchSetCount),
             initialKayaSets: Value(draft.initialKayaSets),
             initialRivalSets: Value(draft.initialRivalSets),
           ),
@@ -834,6 +835,7 @@ class DriftMatchRepository implements MatchRepository {
         maxPlayerChanges: Value(state.settings.maxPlayerChanges),
         maxTimeoutsPerSet: Value(state.settings.maxTimeoutsPerSet),
         timeoutSeconds: Value(state.settings.timeoutSeconds),
+        matchSetCount: Value(state.settings.matchSetCount),
       ),
     );
   }
@@ -1116,6 +1118,7 @@ class DriftMatchRepository implements MatchRepository {
         'maxPlayerChanges': match.maxPlayerChanges,
         'maxTimeoutsPerSet': match.maxTimeoutsPerSet,
         'timeoutSeconds': match.timeoutSeconds,
+        'matchSetCount': match.matchSetCount,
       },
       'setNumber': currentSet.setNumber,
       'kayaSets': kayaSets,
@@ -1431,6 +1434,7 @@ bool _sameRecoveryState(
       first.settings.maxPlayerChanges != second.settings.maxPlayerChanges ||
       first.settings.maxTimeoutsPerSet != second.settings.maxTimeoutsPerSet ||
       first.settings.timeoutSeconds != second.settings.timeoutSeconds ||
+      first.settings.matchSetCount != second.settings.matchSetCount ||
       first.logEntries.length != second.logEntries.length ||
       first.completedSets.length != second.completedSets.length ||
       first.playersAtPositions.length != second.playersAtPositions.length ||

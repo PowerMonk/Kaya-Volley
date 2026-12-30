@@ -64,6 +64,7 @@ class Matches extends Table {
   IntColumn get maxPlayerChanges => integer().withDefault(const Constant(6))();
   IntColumn get maxTimeoutsPerSet => integer().withDefault(const Constant(2))();
   IntColumn get timeoutSeconds => integer().withDefault(const Constant(30))();
+  IntColumn get matchSetCount => integer().withDefault(const Constant(5))();
   IntColumn get initialKayaSets => integer().withDefault(const Constant(0))();
   IntColumn get initialRivalSets => integer().withDefault(const Constant(0))();
 
@@ -77,6 +78,7 @@ class Matches extends Table {
     'CHECK (max_player_changes >= 0)',
     'CHECK (max_timeouts_per_set >= 0)',
     'CHECK (timeout_seconds > 0)',
+    'CHECK (match_set_count >= 1 AND match_set_count % 2 = 1)',
   ];
 }
 
@@ -384,7 +386,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase({QueryExecutor? executor}) : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -400,6 +402,7 @@ class AppDatabase extends _$AppDatabase {
       if (from < 3) await _upgradeV2ToV3(migrator);
       if (from < 4) await _upgradeV3ToV4(migrator);
       if (from < 5) await _upgradeV4ToV5(migrator);
+      if (from < 6) await _upgradeV5ToV6(migrator);
     },
     beforeOpen: (_) async {
       await customStatement('PRAGMA foreign_keys = ON');
@@ -468,6 +471,10 @@ class AppDatabase extends _$AppDatabase {
   Future<void> _upgradeV4ToV5(Migrator migrator) async {
     await migrator.addColumn(matches, matches.maxTimeoutsPerSet);
     await migrator.addColumn(matches, matches.timeoutSeconds);
+  }
+
+  Future<void> _upgradeV5ToV6(Migrator migrator) async {
+    await migrator.addColumn(matches, matches.matchSetCount);
   }
 
   Future<void> _createIndexes() async {

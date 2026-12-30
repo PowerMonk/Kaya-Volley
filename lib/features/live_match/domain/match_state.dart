@@ -249,6 +249,7 @@ class MatchState {
       'maxPlayerChanges': settings.maxPlayerChanges,
       'maxTimeoutsPerSet': settings.maxTimeoutsPerSet,
       'timeoutSeconds': settings.timeoutSeconds,
+      'matchSetCount': settings.matchSetCount,
     },
     'firstServeTeamInSet': firstServeTeamInSet.name,
     'decidingSetEndsChanged': decidingSetEndsChanged,
@@ -318,6 +319,7 @@ class MatchState {
         maxPlayerChanges: rawSettings['maxPlayerChanges'] as int? ?? 6,
         maxTimeoutsPerSet: rawSettings['maxTimeoutsPerSet'] as int? ?? 2,
         timeoutSeconds: rawSettings['timeoutSeconds'] as int? ?? 30,
+        matchSetCount: rawSettings['matchSetCount'] as int? ?? 5,
       ),
       firstServeTeamInSet: MatchTeam.values.byName(
         json['firstServeTeamInSet']! as String,

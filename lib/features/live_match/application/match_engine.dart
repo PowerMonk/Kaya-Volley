@@ -186,6 +186,7 @@ class MatchEngine {
     _state.selectedPlayerNumber = null;
     _applyDecidingSetEndChange();
     _evaluateSetCompletion();
+    _evaluateMatchWinner();
   }
 
   bool substitutePlayer({
@@ -344,7 +345,10 @@ class MatchEngine {
   }
 
   void _applyDecidingSetEndChange() {
-    if (_state.setNumber != 5 || _state.decidingSetEndsChanged) return;
+    if (_state.setNumber != _state.settings.matchSetCount ||
+        _state.decidingSetEndsChanged) {
+      return;
+    }
     if (_state.kayaPoints >= 8 || _state.rivalPoints >= 8) {
       _state.kayaEnd = _state.kayaEnd.opposite;
       _state.decidingSetEndsChanged = true;
@@ -374,10 +378,18 @@ class MatchEngine {
     ];
     if (winner == MatchTeam.kaya) {
       _state.kayaSets++;
-      if (_state.kayaSets >= 3) _state.matchWinner = MatchTeam.kaya;
     } else {
       _state.rivalSets++;
-      if (_state.rivalSets >= 3) _state.matchWinner = MatchTeam.rival;
+    }
+    _evaluateMatchWinner();
+  }
+
+  void _evaluateMatchWinner() {
+    if (_state.matchWinner != null) return;
+    if (_state.kayaSets >= _state.settings.setsToWin) {
+      _state.matchWinner = MatchTeam.kaya;
+    } else if (_state.rivalSets >= _state.settings.setsToWin) {
+      _state.matchWinner = MatchTeam.rival;
     }
   }
 }

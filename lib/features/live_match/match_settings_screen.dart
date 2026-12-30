@@ -43,6 +43,7 @@ class _MatchSettingsScreenState extends State<MatchSettingsScreen> {
     int? maxPlayerChanges,
     int? maxTimeoutsPerSet,
     int? timeoutSeconds,
+    int? matchSetCount,
     bool clearExtraPointLimit = false,
   }) {
     setState(() {
@@ -56,6 +57,7 @@ class _MatchSettingsScreenState extends State<MatchSettingsScreen> {
         maxPlayerChanges: maxPlayerChanges ?? _settings.maxPlayerChanges,
         maxTimeoutsPerSet: maxTimeoutsPerSet ?? _settings.maxTimeoutsPerSet,
         timeoutSeconds: timeoutSeconds ?? _settings.timeoutSeconds,
+        matchSetCount: matchSetCount ?? _settings.matchSetCount,
       );
     });
   }
@@ -107,7 +109,7 @@ class _MatchSettingsScreenState extends State<MatchSettingsScreen> {
                             ),
                           ),
                           const Text(
-                            'Set length and overtime rules',
+                            'Match format, set rules & timeouts',
                             style: TextStyle(
                               color: KayaColors.muted,
                               fontSize: 10,
@@ -126,8 +128,11 @@ class _MatchSettingsScreenState extends State<MatchSettingsScreen> {
                 builder: (context, constraints) {
                   final wide = constraints.maxWidth >= 900 && !compact;
                   final scoreSettings = _SetPointSettingsCard(
+                    matchSetCount: _settings.matchSetCount,
                     regularSetPoints: _settings.regularSetPoints,
                     decidingSetPoints: _settings.decidingSetPoints,
+                    onMatchSetCountChanged: (value) =>
+                        _update(matchSetCount: value),
                     onRegularChanged: (value) =>
                         _update(regularSetPoints: value),
                     onDecidingChanged: (value) =>
@@ -233,14 +238,18 @@ class _MatchSettingsScreenState extends State<MatchSettingsScreen> {
 
 class _SetPointSettingsCard extends StatelessWidget {
   const _SetPointSettingsCard({
+    required this.matchSetCount,
     required this.regularSetPoints,
     required this.decidingSetPoints,
+    required this.onMatchSetCountChanged,
     required this.onRegularChanged,
     required this.onDecidingChanged,
   });
 
+  final int matchSetCount;
   final int regularSetPoints;
   final int decidingSetPoints;
+  final ValueChanged<int> onMatchSetCountChanged;
   final ValueChanged<int> onRegularChanged;
   final ValueChanged<int> onDecidingChanged;
 
@@ -248,10 +257,20 @@ class _SetPointSettingsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return _SettingsCard(
       icon: Icons.scoreboard_rounded,
-      title: 'Points to win a set',
-      subtitle: 'Set the normal and deciding-set targets.',
+      title: 'Match format & set points',
+      subtitle: 'Choose a best-of format and normal/deciding set targets.',
       child: Column(
         children: [
+          _PointStepper(
+            keyPrefix: 'match-set-count',
+            label: 'Sets in match (best of)',
+            value: matchSetCount,
+            minimum: 1,
+            maximum: 9,
+            step: 2,
+            onChanged: onMatchSetCountChanged,
+          ),
+          const Divider(height: 1),
           _PointStepper(
             keyPrefix: 'regular-set-points',
             label: 'Regular sets',
@@ -453,7 +472,7 @@ class _RulesPreview extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '$summary Deciding set target: ${settings.decidingSetPoints}. Timeouts: ${settings.maxTimeoutsPerSet} × ${settings.timeoutSeconds}s. Player changes: ${settings.maxPlayerChanges} per set.',
+                  'Best of ${settings.matchSetCount} · first to ${settings.setsToWin} sets. $summary Regular set target: ${settings.regularSetPoints}; deciding set target: ${settings.decidingSetPoints}. Timeouts: ${settings.maxTimeoutsPerSet} × ${settings.timeoutSeconds}s. Player changes: ${settings.maxPlayerChanges} per set.',
                   style: const TextStyle(
                     color: KayaColors.ink,
                     fontSize: 11,

@@ -1244,6 +1244,18 @@ class $MatchesTable extends Matches with TableInfo<$MatchesTable, DbMatch> {
     requiredDuringInsert: false,
     defaultValue: const Constant(30),
   );
+  static const VerificationMeta _matchSetCountMeta = const VerificationMeta(
+    'matchSetCount',
+  );
+  @override
+  late final GeneratedColumn<int> matchSetCount = GeneratedColumn<int>(
+    'match_set_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(5),
+  );
   static const VerificationMeta _initialKayaSetsMeta = const VerificationMeta(
     'initialKayaSets',
   );
@@ -1285,6 +1297,7 @@ class $MatchesTable extends Matches with TableInfo<$MatchesTable, DbMatch> {
     maxPlayerChanges,
     maxTimeoutsPerSet,
     timeoutSeconds,
+    matchSetCount,
     initialKayaSets,
     initialRivalSets,
   ];
@@ -1417,6 +1430,15 @@ class $MatchesTable extends Matches with TableInfo<$MatchesTable, DbMatch> {
         ),
       );
     }
+    if (data.containsKey('match_set_count')) {
+      context.handle(
+        _matchSetCountMeta,
+        matchSetCount.isAcceptableOrUnknown(
+          data['match_set_count']!,
+          _matchSetCountMeta,
+        ),
+      );
+    }
     if (data.containsKey('initial_kaya_sets')) {
       context.handle(
         _initialKayaSetsMeta,
@@ -1504,6 +1526,10 @@ class $MatchesTable extends Matches with TableInfo<$MatchesTable, DbMatch> {
         DriftSqlType.int,
         data['${effectivePrefix}timeout_seconds'],
       )!,
+      matchSetCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}match_set_count'],
+      )!,
       initialKayaSets: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}initial_kaya_sets'],
@@ -1537,6 +1563,7 @@ class DbMatch extends DataClass implements Insertable<DbMatch> {
   final int maxPlayerChanges;
   final int maxTimeoutsPerSet;
   final int timeoutSeconds;
+  final int matchSetCount;
   final int initialKayaSets;
   final int initialRivalSets;
   const DbMatch({
@@ -1555,6 +1582,7 @@ class DbMatch extends DataClass implements Insertable<DbMatch> {
     required this.maxPlayerChanges,
     required this.maxTimeoutsPerSet,
     required this.timeoutSeconds,
+    required this.matchSetCount,
     required this.initialKayaSets,
     required this.initialRivalSets,
   });
@@ -1584,6 +1612,7 @@ class DbMatch extends DataClass implements Insertable<DbMatch> {
     map['max_player_changes'] = Variable<int>(maxPlayerChanges);
     map['max_timeouts_per_set'] = Variable<int>(maxTimeoutsPerSet);
     map['timeout_seconds'] = Variable<int>(timeoutSeconds);
+    map['match_set_count'] = Variable<int>(matchSetCount);
     map['initial_kaya_sets'] = Variable<int>(initialKayaSets);
     map['initial_rival_sets'] = Variable<int>(initialRivalSets);
     return map;
@@ -1614,6 +1643,7 @@ class DbMatch extends DataClass implements Insertable<DbMatch> {
       maxPlayerChanges: Value(maxPlayerChanges),
       maxTimeoutsPerSet: Value(maxTimeoutsPerSet),
       timeoutSeconds: Value(timeoutSeconds),
+      matchSetCount: Value(matchSetCount),
       initialKayaSets: Value(initialKayaSets),
       initialRivalSets: Value(initialRivalSets),
     );
@@ -1640,6 +1670,7 @@ class DbMatch extends DataClass implements Insertable<DbMatch> {
       maxPlayerChanges: serializer.fromJson<int>(json['maxPlayerChanges']),
       maxTimeoutsPerSet: serializer.fromJson<int>(json['maxTimeoutsPerSet']),
       timeoutSeconds: serializer.fromJson<int>(json['timeoutSeconds']),
+      matchSetCount: serializer.fromJson<int>(json['matchSetCount']),
       initialKayaSets: serializer.fromJson<int>(json['initialKayaSets']),
       initialRivalSets: serializer.fromJson<int>(json['initialRivalSets']),
     );
@@ -1663,6 +1694,7 @@ class DbMatch extends DataClass implements Insertable<DbMatch> {
       'maxPlayerChanges': serializer.toJson<int>(maxPlayerChanges),
       'maxTimeoutsPerSet': serializer.toJson<int>(maxTimeoutsPerSet),
       'timeoutSeconds': serializer.toJson<int>(timeoutSeconds),
+      'matchSetCount': serializer.toJson<int>(matchSetCount),
       'initialKayaSets': serializer.toJson<int>(initialKayaSets),
       'initialRivalSets': serializer.toJson<int>(initialRivalSets),
     };
@@ -1684,6 +1716,7 @@ class DbMatch extends DataClass implements Insertable<DbMatch> {
     int? maxPlayerChanges,
     int? maxTimeoutsPerSet,
     int? timeoutSeconds,
+    int? matchSetCount,
     int? initialKayaSets,
     int? initialRivalSets,
   }) => DbMatch(
@@ -1704,6 +1737,7 @@ class DbMatch extends DataClass implements Insertable<DbMatch> {
     maxPlayerChanges: maxPlayerChanges ?? this.maxPlayerChanges,
     maxTimeoutsPerSet: maxTimeoutsPerSet ?? this.maxTimeoutsPerSet,
     timeoutSeconds: timeoutSeconds ?? this.timeoutSeconds,
+    matchSetCount: matchSetCount ?? this.matchSetCount,
     initialKayaSets: initialKayaSets ?? this.initialKayaSets,
     initialRivalSets: initialRivalSets ?? this.initialRivalSets,
   );
@@ -1742,6 +1776,9 @@ class DbMatch extends DataClass implements Insertable<DbMatch> {
       timeoutSeconds: data.timeoutSeconds.present
           ? data.timeoutSeconds.value
           : this.timeoutSeconds,
+      matchSetCount: data.matchSetCount.present
+          ? data.matchSetCount.value
+          : this.matchSetCount,
       initialKayaSets: data.initialKayaSets.present
           ? data.initialKayaSets.value
           : this.initialKayaSets,
@@ -1769,6 +1806,7 @@ class DbMatch extends DataClass implements Insertable<DbMatch> {
           ..write('maxPlayerChanges: $maxPlayerChanges, ')
           ..write('maxTimeoutsPerSet: $maxTimeoutsPerSet, ')
           ..write('timeoutSeconds: $timeoutSeconds, ')
+          ..write('matchSetCount: $matchSetCount, ')
           ..write('initialKayaSets: $initialKayaSets, ')
           ..write('initialRivalSets: $initialRivalSets')
           ..write(')'))
@@ -1792,6 +1830,7 @@ class DbMatch extends DataClass implements Insertable<DbMatch> {
     maxPlayerChanges,
     maxTimeoutsPerSet,
     timeoutSeconds,
+    matchSetCount,
     initialKayaSets,
     initialRivalSets,
   );
@@ -1814,6 +1853,7 @@ class DbMatch extends DataClass implements Insertable<DbMatch> {
           other.maxPlayerChanges == this.maxPlayerChanges &&
           other.maxTimeoutsPerSet == this.maxTimeoutsPerSet &&
           other.timeoutSeconds == this.timeoutSeconds &&
+          other.matchSetCount == this.matchSetCount &&
           other.initialKayaSets == this.initialKayaSets &&
           other.initialRivalSets == this.initialRivalSets);
 }
@@ -1834,6 +1874,7 @@ class MatchesCompanion extends UpdateCompanion<DbMatch> {
   final Value<int> maxPlayerChanges;
   final Value<int> maxTimeoutsPerSet;
   final Value<int> timeoutSeconds;
+  final Value<int> matchSetCount;
   final Value<int> initialKayaSets;
   final Value<int> initialRivalSets;
   const MatchesCompanion({
@@ -1852,6 +1893,7 @@ class MatchesCompanion extends UpdateCompanion<DbMatch> {
     this.maxPlayerChanges = const Value.absent(),
     this.maxTimeoutsPerSet = const Value.absent(),
     this.timeoutSeconds = const Value.absent(),
+    this.matchSetCount = const Value.absent(),
     this.initialKayaSets = const Value.absent(),
     this.initialRivalSets = const Value.absent(),
   });
@@ -1871,6 +1913,7 @@ class MatchesCompanion extends UpdateCompanion<DbMatch> {
     this.maxPlayerChanges = const Value.absent(),
     this.maxTimeoutsPerSet = const Value.absent(),
     this.timeoutSeconds = const Value.absent(),
+    this.matchSetCount = const Value.absent(),
     this.initialKayaSets = const Value.absent(),
     this.initialRivalSets = const Value.absent(),
   }) : name = Value(name),
@@ -1892,6 +1935,7 @@ class MatchesCompanion extends UpdateCompanion<DbMatch> {
     Expression<int>? maxPlayerChanges,
     Expression<int>? maxTimeoutsPerSet,
     Expression<int>? timeoutSeconds,
+    Expression<int>? matchSetCount,
     Expression<int>? initialKayaSets,
     Expression<int>? initialRivalSets,
   }) {
@@ -1911,6 +1955,7 @@ class MatchesCompanion extends UpdateCompanion<DbMatch> {
       if (maxPlayerChanges != null) 'max_player_changes': maxPlayerChanges,
       if (maxTimeoutsPerSet != null) 'max_timeouts_per_set': maxTimeoutsPerSet,
       if (timeoutSeconds != null) 'timeout_seconds': timeoutSeconds,
+      if (matchSetCount != null) 'match_set_count': matchSetCount,
       if (initialKayaSets != null) 'initial_kaya_sets': initialKayaSets,
       if (initialRivalSets != null) 'initial_rival_sets': initialRivalSets,
     });
@@ -1932,6 +1977,7 @@ class MatchesCompanion extends UpdateCompanion<DbMatch> {
     Value<int>? maxPlayerChanges,
     Value<int>? maxTimeoutsPerSet,
     Value<int>? timeoutSeconds,
+    Value<int>? matchSetCount,
     Value<int>? initialKayaSets,
     Value<int>? initialRivalSets,
   }) {
@@ -1951,6 +1997,7 @@ class MatchesCompanion extends UpdateCompanion<DbMatch> {
       maxPlayerChanges: maxPlayerChanges ?? this.maxPlayerChanges,
       maxTimeoutsPerSet: maxTimeoutsPerSet ?? this.maxTimeoutsPerSet,
       timeoutSeconds: timeoutSeconds ?? this.timeoutSeconds,
+      matchSetCount: matchSetCount ?? this.matchSetCount,
       initialKayaSets: initialKayaSets ?? this.initialKayaSets,
       initialRivalSets: initialRivalSets ?? this.initialRivalSets,
     );
@@ -2004,6 +2051,9 @@ class MatchesCompanion extends UpdateCompanion<DbMatch> {
     if (timeoutSeconds.present) {
       map['timeout_seconds'] = Variable<int>(timeoutSeconds.value);
     }
+    if (matchSetCount.present) {
+      map['match_set_count'] = Variable<int>(matchSetCount.value);
+    }
     if (initialKayaSets.present) {
       map['initial_kaya_sets'] = Variable<int>(initialKayaSets.value);
     }
@@ -2031,6 +2081,7 @@ class MatchesCompanion extends UpdateCompanion<DbMatch> {
           ..write('maxPlayerChanges: $maxPlayerChanges, ')
           ..write('maxTimeoutsPerSet: $maxTimeoutsPerSet, ')
           ..write('timeoutSeconds: $timeoutSeconds, ')
+          ..write('matchSetCount: $matchSetCount, ')
           ..write('initialKayaSets: $initialKayaSets, ')
           ..write('initialRivalSets: $initialRivalSets')
           ..write(')'))
@@ -8474,6 +8525,7 @@ typedef $$MatchesTableCreateCompanionBuilder = MatchesCompanion Function({
   Value<int> maxPlayerChanges,
   Value<int> maxTimeoutsPerSet,
   Value<int> timeoutSeconds,
+  Value<int> matchSetCount,
   Value<int> initialKayaSets,
   Value<int> initialRivalSets,
 });
@@ -8493,6 +8545,7 @@ typedef $$MatchesTableUpdateCompanionBuilder = MatchesCompanion Function({
   Value<int> maxPlayerChanges,
   Value<int> maxTimeoutsPerSet,
   Value<int> timeoutSeconds,
+  Value<int> matchSetCount,
   Value<int> initialKayaSets,
   Value<int> initialRivalSets,
 });
@@ -8663,6 +8716,11 @@ class $$MatchesTableFilterComposer
 
   ColumnFilters<int> get timeoutSeconds => $composableBuilder(
     column: $table.timeoutSeconds,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get matchSetCount => $composableBuilder(
+    column: $table.matchSetCount,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -8861,6 +8919,11 @@ class $$MatchesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get matchSetCount => $composableBuilder(
+    column: $table.matchSetCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get initialKayaSets => $composableBuilder(
     column: $table.initialKayaSets,
     builder: (column) => ColumnOrderings(column),
@@ -8941,6 +9004,11 @@ class $$MatchesTableAnnotationComposer
 
   GeneratedColumn<int> get timeoutSeconds => $composableBuilder(
     column: $table.timeoutSeconds,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get matchSetCount => $composableBuilder(
+    column: $table.matchSetCount,
     builder: (column) => column,
   );
 
@@ -9104,6 +9172,7 @@ class $$MatchesTableTableManager
                 Value<int> maxPlayerChanges = const Value.absent(),
                 Value<int> maxTimeoutsPerSet = const Value.absent(),
                 Value<int> timeoutSeconds = const Value.absent(),
+                Value<int> matchSetCount = const Value.absent(),
                 Value<int> initialKayaSets = const Value.absent(),
                 Value<int> initialRivalSets = const Value.absent(),
               }) => MatchesCompanion(
@@ -9122,6 +9191,7 @@ class $$MatchesTableTableManager
                 maxPlayerChanges: maxPlayerChanges,
                 maxTimeoutsPerSet: maxTimeoutsPerSet,
                 timeoutSeconds: timeoutSeconds,
+                matchSetCount: matchSetCount,
                 initialKayaSets: initialKayaSets,
                 initialRivalSets: initialRivalSets,
               ),
@@ -9142,6 +9212,7 @@ class $$MatchesTableTableManager
                 Value<int> maxPlayerChanges = const Value.absent(),
                 Value<int> maxTimeoutsPerSet = const Value.absent(),
                 Value<int> timeoutSeconds = const Value.absent(),
+                Value<int> matchSetCount = const Value.absent(),
                 Value<int> initialKayaSets = const Value.absent(),
                 Value<int> initialRivalSets = const Value.absent(),
               }) => MatchesCompanion.insert(
@@ -9160,6 +9231,7 @@ class $$MatchesTableTableManager
                 maxPlayerChanges: maxPlayerChanges,
                 maxTimeoutsPerSet: maxTimeoutsPerSet,
                 timeoutSeconds: timeoutSeconds,
+                matchSetCount: matchSetCount,
                 initialKayaSets: initialKayaSets,
                 initialRivalSets: initialRivalSets,
               ),
