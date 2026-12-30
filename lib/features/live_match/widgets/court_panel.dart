@@ -14,12 +14,16 @@ class CourtPanel extends StatefulWidget {
     required this.kayaServing,
     required this.playerChangesUsed,
     required this.maximumPlayerChanges,
+    required this.timeoutsUsed,
+    required this.maximumTimeouts,
+    required this.timeoutActive,
     required this.kayaEnd,
     required this.pendingMarker,
     required this.selectedPlayerNumber,
     required this.compact,
     required this.onSwapEnds,
     required this.onChangePlayers,
+    required this.onTimeout,
     required this.onCourtTap,
     required this.onPlayerSelected,
     super.key,
@@ -32,12 +36,16 @@ class CourtPanel extends StatefulWidget {
   final bool kayaServing;
   final int playerChangesUsed;
   final int maximumPlayerChanges;
+  final int timeoutsUsed;
+  final int maximumTimeouts;
+  final bool timeoutActive;
   final CourtEnd kayaEnd;
   final PendingCourtMarker? pendingMarker;
   final int? selectedPlayerNumber;
   final bool compact;
   final VoidCallback onSwapEnds;
   final VoidCallback onChangePlayers;
+  final VoidCallback onTimeout;
   final ValueChanged<CourtLocation> onCourtTap;
   final ValueChanged<int> onPlayerSelected;
 
@@ -124,6 +132,17 @@ class _CourtPanelState extends State<CourtPanel> {
                 playerChangesUsed: widget.playerChangesUsed,
                 maximumPlayerChanges: widget.maximumPlayerChanges,
                 onPressed: widget.onChangePlayers,
+              ),
+              const SizedBox(width: 6),
+              _TimeoutButton(
+                compact: widget.compact,
+                enabled:
+                    !widget.timeoutActive &&
+                    widget.timeoutsUsed < widget.maximumTimeouts,
+                timeoutActive: widget.timeoutActive,
+                timeoutsUsed: widget.timeoutsUsed,
+                maximumTimeouts: widget.maximumTimeouts,
+                onPressed: widget.onTimeout,
               ),
               const SizedBox(width: 6),
               _SwapEndsButton(
@@ -907,6 +926,75 @@ class _ChangePlayerButton extends StatelessWidget {
                       fontSize: compact ? 7 : 8,
                       fontWeight: FontWeight.w900,
                       letterSpacing: 0.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TimeoutButton extends StatelessWidget {
+  const _TimeoutButton({
+    required this.compact,
+    required this.enabled,
+    required this.timeoutActive,
+    required this.timeoutsUsed,
+    required this.maximumTimeouts,
+    required this.onPressed,
+  });
+
+  final bool compact;
+  final bool enabled;
+  final bool timeoutActive;
+  final int timeoutsUsed;
+  final int maximumTimeouts;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final phone = MediaQuery.sizeOf(context).shortestSide < 600;
+    final message = timeoutActive
+        ? 'Timeout in progress'
+        : timeoutsUsed >= maximumTimeouts
+        ? 'Timeout limit reached for this set'
+        : 'Call a timeout · $timeoutsUsed of $maximumTimeouts used';
+    return Tooltip(
+      message: message,
+      child: Material(
+        color: enabled ? KayaColors.orange : KayaColors.muted,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          key: const ValueKey('call-timeout'),
+          onTap: enabled ? onPressed : null,
+          borderRadius: BorderRadius.circular(12),
+          child: SizedBox(
+            height: compact ? 40 : null,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: compact ? 7 : 10,
+                vertical: compact ? 0 : 8,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.timer_outlined,
+                    color: Colors.white,
+                    size: compact ? 14 : 16,
+                  ),
+                  const SizedBox(width: 3),
+                  Text(
+                    phone ? 'T/O' : 'TIMEOUT',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: compact ? 7 : 8,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.3,
                     ),
                   ),
                 ],
