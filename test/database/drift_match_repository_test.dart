@@ -210,6 +210,8 @@ void main() {
       expect(migrated, hasLength(6));
       final loadedMatch = (await matches.loadMatch(matchId))!;
       expect(loadedMatch.snapshot.state.settings.maxPlayerChanges, 6);
+      expect(loadedMatch.snapshot.state.settings.maxTimeoutsPerSet, 2);
+      expect(loadedMatch.snapshot.state.settings.timeoutSeconds, 30);
       expect(
         migratedKayaPlayers.map((player) => player.startingPosition).toSet(),
         {1, 2, 3, 4, 5, 6},
@@ -589,7 +591,11 @@ void main() {
     final initial = engine.state;
     const reserve = CourtPlayer(number: 21, name: 'Morgan Bench', role: 'MB');
     engine.updateConfiguration(
-      settings: const MatchSettings(maxPlayerChanges: 1),
+      settings: const MatchSettings(
+        maxPlayerChanges: 1,
+        maxTimeoutsPerSet: 3,
+        timeoutSeconds: 45,
+      ),
       roster: [...initial.roster, reserve],
       startingLineup: initial.startingLineup,
     );
@@ -619,6 +625,8 @@ void main() {
 
     final reopened = (await matches.loadMatch(matchId))!;
     expect(reopened.snapshot.state.settings.maxPlayerChanges, 1);
+    expect(reopened.snapshot.state.settings.maxTimeoutsPerSet, 3);
+    expect(reopened.snapshot.state.settings.timeoutSeconds, 45);
     expect(reopened.snapshot.state.playerChangesUsed, 1);
     final setCompleteState = reopened.snapshot.state.copy()
       ..completedSetWinner = MatchTeam.kaya;

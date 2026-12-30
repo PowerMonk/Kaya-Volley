@@ -1,6 +1,6 @@
 import 'live_match.dart';
 
-/// Configurable set-scoring rules for this match.
+/// Configurable scoring, timeout, and player-change rules for this match.
 ///
 /// A null [maxExtraPoints] means a two-point lead can extend deuce without a
 /// ceiling. A finite limit caps the score at `target + maxExtraPoints`; reaching
@@ -12,16 +12,22 @@ class MatchSettings {
     this.winByTwo = true,
     this.maxExtraPoints,
     this.maxPlayerChanges = 6,
+    this.maxTimeoutsPerSet = 2,
+    this.timeoutSeconds = 30,
   }) : assert(regularSetPoints > 0),
        assert(decidingSetPoints > 0),
        assert(maxExtraPoints == null || maxExtraPoints >= 0),
-       assert(maxPlayerChanges >= 0);
+       assert(maxPlayerChanges >= 0),
+       assert(maxTimeoutsPerSet >= 0),
+       assert(timeoutSeconds > 0);
 
   final int regularSetPoints;
   final int decidingSetPoints;
   final bool winByTwo;
   final int? maxExtraPoints;
   final int maxPlayerChanges;
+  final int maxTimeoutsPerSet;
+  final int timeoutSeconds;
 
   int targetForSet(int setNumber) =>
       setNumber == 5 ? decidingSetPoints : regularSetPoints;

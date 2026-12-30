@@ -41,6 +41,8 @@ class _MatchSettingsScreenState extends State<MatchSettingsScreen> {
     bool? winByTwo,
     int? maxExtraPoints,
     int? maxPlayerChanges,
+    int? maxTimeoutsPerSet,
+    int? timeoutSeconds,
     bool clearExtraPointLimit = false,
   }) {
     setState(() {
@@ -52,6 +54,8 @@ class _MatchSettingsScreenState extends State<MatchSettingsScreen> {
             ? null
             : maxExtraPoints ?? _settings.maxExtraPoints,
         maxPlayerChanges: maxPlayerChanges ?? _settings.maxPlayerChanges,
+        maxTimeoutsPerSet: maxTimeoutsPerSet ?? _settings.maxTimeoutsPerSet,
+        timeoutSeconds: timeoutSeconds ?? _settings.timeoutSeconds,
       );
     });
   }
@@ -113,10 +117,6 @@ class _MatchSettingsScreenState extends State<MatchSettingsScreen> {
                         ],
                       ),
                     ),
-                    Icon(
-                      Icons.tune_rounded,
-                      color: KayaColors.blue.withValues(alpha: 0.8),
-                    ),
                   ],
                 ),
               ),
@@ -124,7 +124,7 @@ class _MatchSettingsScreenState extends State<MatchSettingsScreen> {
             Expanded(
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final wide = constraints.maxWidth >= 900;
+                  final wide = constraints.maxWidth >= 900 && !compact;
                   final scoreSettings = _SetPointSettingsCard(
                     regularSetPoints: _settings.regularSetPoints,
                     decidingSetPoints: _settings.decidingSetPoints,
@@ -144,9 +144,16 @@ class _MatchSettingsScreenState extends State<MatchSettingsScreen> {
                     onExtraPointsChanged: (value) =>
                         _update(maxExtraPoints: value),
                   );
-                  final substitutionSettings = _SubstitutionSettingsCard(
+                  final interruptionSettings = _TimeoutAndChangesSettingsCard(
+                    maxTimeoutsPerSet: _settings.maxTimeoutsPerSet,
+                    timeoutSeconds: _settings.timeoutSeconds,
                     maxPlayerChanges: _settings.maxPlayerChanges,
-                    onChanged: (value) => _update(maxPlayerChanges: value),
+                    onTimeoutsChanged: (value) =>
+                        _update(maxTimeoutsPerSet: value),
+                    onTimeoutDurationChanged: (value) =>
+                        _update(timeoutSeconds: value),
+                    onPlayerChangesChanged: (value) =>
+                        _update(maxPlayerChanges: value),
                   );
 
                   return SingleChildScrollView(
@@ -174,7 +181,15 @@ class _MatchSettingsScreenState extends State<MatchSettingsScreen> {
                           overtimeSettings,
                         ],
                         const SizedBox(height: 12),
-                        substitutionSettings,
+                        if (wide)
+                          Row(
+                            children: [
+                              Expanded(child: interruptionSettings),
+                              const Expanded(child: SizedBox.shrink()),
+                            ],
+                          )
+                        else
+                          interruptionSettings,
                         const SizedBox(height: 12),
                         _RulesPreview(settings: _settings),
                         const SizedBox(height: 12),
@@ -339,28 +354,59 @@ class _OvertimeSettingsCard extends StatelessWidget {
   }
 }
 
-class _SubstitutionSettingsCard extends StatelessWidget {
-  const _SubstitutionSettingsCard({
+class _TimeoutAndChangesSettingsCard extends StatelessWidget {
+  const _TimeoutAndChangesSettingsCard({
+    required this.maxTimeoutsPerSet,
+    required this.timeoutSeconds,
     required this.maxPlayerChanges,
-    required this.onChanged,
+    required this.onTimeoutsChanged,
+    required this.onTimeoutDurationChanged,
+    required this.onPlayerChangesChanged,
   });
 
+  final int maxTimeoutsPerSet;
+  final int timeoutSeconds;
   final int maxPlayerChanges;
-  final ValueChanged<int> onChanged;
+  final ValueChanged<int> onTimeoutsChanged;
+  final ValueChanged<int> onTimeoutDurationChanged;
+  final ValueChanged<int> onPlayerChangesChanged;
 
   @override
   Widget build(BuildContext context) {
     return _SettingsCard(
-      icon: Icons.swap_horiz_rounded,
-      title: 'Player changes per set',
-      subtitle: 'FIVB indoor default: 6. Adjust for your competition rules.',
-      child: _PointStepper(
-        keyPrefix: 'max-player-changes',
-        label: 'Maximum changes',
-        value: maxPlayerChanges,
-        minimum: 0,
-        maximum: 15,
-        onChanged: onChanged,
+      icon: Icons.timer_outlined,
+      title: 'Timeouts & player changes',
+      subtitle: 'FIVB indoor defaults: two 30-second timeouts and six changes per set.',
+      child: Column(
+        children: [
+          _PointStepper(
+            keyPrefix: 'max-timeouts-per-set',
+            label: 'Timeouts per set',
+            value: maxTimeoutsPerSet,
+            minimum: 0,
+            maximum: 5,
+            onChanged: onTimeoutsChanged,
+          ),
+          const Divider(height: 1),
+          _PointStepper(
+            keyPrefix: 'timeout-duration-seconds',
+            label: 'Time per timeout (seconds)',
+            value: timeoutSeconds,
+            minimum: 15,
+            maximum: 120,
+            step: 15,
+            onChanged: onTimeoutDurationChanged,
+          ),
+          const Divider(height: 1),
+          _PointStepper(
+            keyPrefix: 'max-player-changes',
+            label: 'Player changes per set',
+            value: maxPlayerChanges,
+            minimum: 0,
+            maximum: 15,
+            onChanged: onPlayerChangesChanged,
+          ),
+        ],
       ),
     );
   }
@@ -407,7 +453,7 @@ class _RulesPreview extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '$summary Deciding set target: ${settings.decidingSetPoints}. Player-change limit: ${settings.maxPlayerChanges} per set.',
+                  '$summary Deciding set target: ${settings.decidingSetPoints}. Timeouts: ${settings.maxTimeoutsPerSet} × ${settings.timeoutSeconds}s. Player changes: ${settings.maxPlayerChanges} per set.',
                   style: const TextStyle(
                     color: KayaColors.ink,
                     fontSize: 11,
@@ -432,6 +478,7 @@ class _PointStepper extends StatelessWidget {
     required this.minimum,
     required this.maximum,
     required this.onChanged,
+    this.step = 1,
   });
 
   final String keyPrefix;
@@ -440,6 +487,7 @@ class _PointStepper extends StatelessWidget {
   final int minimum;
   final int maximum;
   final ValueChanged<int> onChanged;
+  final int step;
 
   @override
   Widget build(BuildContext context) {
@@ -460,7 +508,9 @@ class _PointStepper extends StatelessWidget {
           IconButton.filledTonal(
             key: ValueKey('$keyPrefix-decrease'),
             tooltip: 'Decrease $label',
-            onPressed: value > minimum ? () => onChanged(value - 1) : null,
+            onPressed: value - step >= minimum
+                ? () => onChanged(value - step)
+                : null,
             icon: const Icon(Icons.remove_rounded),
             visualDensity: VisualDensity.compact,
           ),
@@ -484,7 +534,9 @@ class _PointStepper extends StatelessWidget {
           IconButton.filledTonal(
             key: ValueKey('$keyPrefix-increase'),
             tooltip: 'Increase $label',
-            onPressed: value < maximum ? () => onChanged(value + 1) : null,
+            onPressed: value + step <= maximum
+                ? () => onChanged(value + step)
+                : null,
             icon: const Icon(Icons.add_rounded),
             visualDensity: VisualDensity.compact,
           ),

@@ -494,24 +494,6 @@ class _StartingCourtPainter extends CustomPainter {
     final post = Paint()..color = KayaColors.ink;
     canvas.drawCircle(Offset(netBounds.center.dx, netBounds.top), 5, post);
     canvas.drawCircle(Offset(netBounds.center.dx, netBounds.bottom), 5, post);
-
-    final netLabel = TextPainter(
-      text: const TextSpan(
-        text: 'NET',
-        style: TextStyle(
-          color: Colors.white,
-          fontSize: 7,
-          fontWeight: FontWeight.w900,
-          letterSpacing: 1,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    canvas.save();
-    canvas.translate(netBounds.center.dx, netBounds.center.dy);
-    canvas.rotate(math.pi / 2);
-    netLabel.paint(canvas, Offset(-netLabel.width / 2, -netLabel.height / 2));
-    canvas.restore();
   }
 
   @override

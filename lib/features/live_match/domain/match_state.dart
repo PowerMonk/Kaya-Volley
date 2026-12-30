@@ -238,6 +238,8 @@ class MatchState {
       'winByTwo': settings.winByTwo,
       'maxExtraPoints': settings.maxExtraPoints,
       'maxPlayerChanges': settings.maxPlayerChanges,
+      'maxTimeoutsPerSet': settings.maxTimeoutsPerSet,
+      'timeoutSeconds': settings.timeoutSeconds,
     },
     'firstServeTeamInSet': firstServeTeamInSet.name,
     'decidingSetEndsChanged': decidingSetEndsChanged,
@@ -302,6 +304,8 @@ class MatchState {
         winByTwo: rawSettings['winByTwo']! as bool,
         maxExtraPoints: rawSettings['maxExtraPoints'] as int?,
         maxPlayerChanges: rawSettings['maxPlayerChanges'] as int? ?? 6,
+        maxTimeoutsPerSet: rawSettings['maxTimeoutsPerSet'] as int? ?? 2,
+        timeoutSeconds: rawSettings['timeoutSeconds'] as int? ?? 30,
       ),
       firstServeTeamInSet: MatchTeam.values.byName(
         json['firstServeTeamInSet']! as String,
