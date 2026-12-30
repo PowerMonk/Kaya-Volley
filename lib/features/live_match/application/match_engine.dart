@@ -125,6 +125,7 @@ class MatchEngine {
       return false;
     }
     _state.timeoutsUsed++;
+    _state.timeoutStartedAtMilliseconds = startedAt.millisecondsSinceEpoch;
     _state.timeoutEndsAtMilliseconds = startedAt
         .add(Duration(seconds: _state.settings.timeoutSeconds))
         .millisecondsSinceEpoch;
@@ -132,6 +133,7 @@ class MatchEngine {
   }
 
   void finishTimeout() {
+    _state.timeoutStartedAtMilliseconds = null;
     _state.timeoutEndsAtMilliseconds = null;
   }
 
@@ -148,6 +150,7 @@ class MatchEngine {
     _state.rivalRotation = 1;
     _state.playerChangesUsed = 0;
     _state.timeoutsUsed = 0;
+    _state.timeoutStartedAtMilliseconds = null;
     _state.timeoutEndsAtMilliseconds = null;
     _state.playersAtPositions = List.of(_state.startingLineup);
     _state.kayaServing = firstServer == MatchTeam.kaya;
@@ -240,7 +243,16 @@ class MatchEngine {
     final auditLog = List<MatchLogEntry>.of(_state.logEntries);
     final nextLogEntryId = _state.nextLogEntryId;
     final frame = _undoFrames.removeLast();
+    final preserveTimeoutState = frame.target != MatchUndoTarget.nextSet;
+    final timeoutsUsed = _state.timeoutsUsed;
+    final timeoutStartedAtMilliseconds = _state.timeoutStartedAtMilliseconds;
+    final timeoutEndsAtMilliseconds = _state.timeoutEndsAtMilliseconds;
     _state = frame.state.copy();
+    if (preserveTimeoutState) {
+      _state.timeoutsUsed = timeoutsUsed;
+      _state.timeoutStartedAtMilliseconds = timeoutStartedAtMilliseconds;
+      _state.timeoutEndsAtMilliseconds = timeoutEndsAtMilliseconds;
+    }
     _state.logEntries = auditLog;
     _state.nextLogEntryId = nextLogEntryId;
     _appendUndoEntry(frame.target, frame.targetId);

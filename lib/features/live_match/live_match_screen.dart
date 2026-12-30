@@ -10,6 +10,7 @@ import 'domain/live_match.dart';
 import 'domain/match_state.dart';
 import 'models/match_settings.dart';
 import 'match_heatmap_screen.dart';
+import 'match_history_screen.dart';
 import 'match_stats_screen.dart';
 import 'match_settings_screen.dart';
 import 'widgets/change_player_dialog.dart';
@@ -37,7 +38,6 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
   bool _fullCourtMode = false;
   bool _showTimeoutOverlay = false;
   Timer? _timeoutTicker;
-  int _lastTimeoutDisplayedSecond = -1;
   MatchState get _state => _engine.state;
   int get _kayaPoints => _state.kayaPoints;
   int get _rivalPoints => _state.rivalPoints;
@@ -54,6 +54,21 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
     final milliseconds = endsAt - DateTime.now().millisecondsSinceEpoch;
     if (milliseconds <= 0) return 0;
     return (milliseconds + 999) ~/ 1000;
+  }
+
+  double get _timeoutRemainingFraction {
+    final endsAt = _state.timeoutEndsAtMilliseconds;
+    if (endsAt == null) return 0;
+    final startedAt =
+        _state.timeoutStartedAtMilliseconds ??
+        endsAt - _settings.timeoutSeconds * 1000;
+    final totalMilliseconds = endsAt - startedAt;
+    if (totalMilliseconds <= 0) return 0;
+    final remainingMilliseconds =
+        endsAt - DateTime.now().millisecondsSinceEpoch;
+    return (remainingMilliseconds / totalMilliseconds)
+        .clamp(0.0, 1.0)
+        .toDouble();
   }
 
   CourtEnd get _kayaEnd => _state.kayaEnd;
@@ -254,7 +269,6 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
       started = _engine.startTimeout(startedAt: DateTime.now());
       if (started) {
         _showTimeoutOverlay = true;
-        _lastTimeoutDisplayedSecond = _remainingTimeoutSeconds;
       }
     });
     if (!started) {
@@ -279,7 +293,6 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
       return;
     }
     _showTimeoutOverlay = true;
-    _lastTimeoutDisplayedSecond = remaining;
     _startTimeoutTicker();
   }
 
@@ -307,9 +320,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
       _timeoutTicker?.cancel();
       _timeoutTicker = null;
       _persistMatch();
-    } else if (_showTimeoutOverlay &&
-        remaining != _lastTimeoutDisplayedSecond) {
-      _lastTimeoutDisplayedSecond = remaining;
+    } else if (_showTimeoutOverlay) {
       setState(() {});
     }
   }
@@ -414,6 +425,16 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
     );
   }
 
+  Future<void> _openMatchHistory() async {
+    await _pendingSave;
+    if (!mounted) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => MatchHistoryScreen(repository: _repository),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!_isReady) {
@@ -443,6 +464,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                       onUndo: _undo,
                       onStats: _openStats,
                       onHeatmap: _openHeatmap,
+                      onMatchHistory: _openMatchHistory,
                       onSettings: _openSettings,
                       showCourtLayoutToggle: showCourtLayoutToggle,
                       fullCourtMode: _fullCourtMode,
@@ -677,6 +699,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
               Positioned.fill(
                 child: TimeoutCountdownOverlay(
                   remainingSeconds: _remainingTimeoutSeconds,
+                  remainingFraction: _timeoutRemainingFraction,
                   onDismiss: _dismissTimeoutOverlay,
                 ),
               ),
@@ -699,6 +722,7 @@ class _MatchHeader extends StatelessWidget {
     required this.onUndo,
     required this.onStats,
     required this.onHeatmap,
+    required this.onMatchHistory,
     required this.onSettings,
     required this.showCourtLayoutToggle,
     required this.fullCourtMode,
@@ -715,6 +739,7 @@ class _MatchHeader extends StatelessWidget {
   final VoidCallback onUndo;
   final VoidCallback onStats;
   final VoidCallback onHeatmap;
+  final VoidCallback onMatchHistory;
   final VoidCallback onSettings;
   final bool showCourtLayoutToggle;
   final bool fullCourtMode;
@@ -722,6 +747,33 @@ class _MatchHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final actions = Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        _HeaderIconButton(
+          icon: Icons.undo_rounded,
+          tooltip: 'Undo last action',
+          compact: compact,
+          onPressed: canUndo ? onUndo : null,
+        ),
+        if (showCourtLayoutToggle) ...[
+          SizedBox(width: compact ? 0 : 7),
+          _CourtLayoutToggle(
+            fullCourtMode: fullCourtMode,
+            compact: compact,
+            onPressed: onToggleCourtLayout,
+          ),
+        ],
+        SizedBox(width: compact ? 0 : 7),
+        _StatsButton(compact: compact, onPressed: onStats),
+        SizedBox(width: compact ? 0 : 7),
+        _HeatmapButton(compact: compact, onPressed: onHeatmap),
+        SizedBox(width: compact ? 0 : 7),
+        _HistoryButton(compact: compact, onPressed: onMatchHistory),
+        SizedBox(width: compact ? 0 : 7),
+        _SettingsButton(compact: compact, onPressed: onSettings),
+      ],
+    );
     return SizedBox(
       height: compact ? 62 : 76,
       child: Padding(
@@ -747,31 +799,14 @@ class _MatchHeader extends StatelessWidget {
             ),
             Expanded(
               flex: compact ? 3 : 4,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  _HeaderIconButton(
-                    icon: Icons.undo_rounded,
-                    tooltip: 'Undo last action',
-                    compact: compact,
-                    onPressed: canUndo ? onUndo : null,
-                  ),
-                  if (showCourtLayoutToggle) ...[
-                    SizedBox(width: compact ? 0 : 7),
-                    _CourtLayoutToggle(
-                      fullCourtMode: fullCourtMode,
-                      compact: compact,
-                      onPressed: onToggleCourtLayout,
-                    ),
-                  ],
-                  SizedBox(width: compact ? 0 : 7),
-                  _StatsButton(compact: compact, onPressed: onStats),
-                  SizedBox(width: compact ? 0 : 7),
-                  _HeatmapButton(compact: compact, onPressed: onHeatmap),
-                  SizedBox(width: compact ? 0 : 7),
-                  _SettingsButton(compact: compact, onPressed: onSettings),
-                ],
-              ),
+              child: compact
+                  ? SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      reverse: true,
+                      physics: const BouncingScrollPhysics(),
+                      child: actions,
+                    )
+                  : actions,
             ),
           ],
         ),
@@ -1145,6 +1180,57 @@ class _HeatmapButton extends StatelessWidget {
                     'HEATMAP',
                     style: TextStyle(
                       color: Colors.white,
+                      fontSize: 8,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HistoryButton extends StatelessWidget {
+  const _HistoryButton({required this.compact, required this.onPressed});
+
+  final bool compact;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Open completed match history',
+      child: Material(
+        color: KayaColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          key: const ValueKey('open-match-history'),
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 6 : 12,
+              vertical: compact ? 9 : 10,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.history_rounded,
+                  color: KayaColors.ink,
+                  size: 17,
+                ),
+                if (!compact) ...[
+                  const SizedBox(width: 5),
+                  const Text(
+                    'HISTORY',
+                    style: TextStyle(
+                      color: KayaColors.ink,
                       fontSize: 8,
                       fontWeight: FontWeight.w900,
                       letterSpacing: 0.4,

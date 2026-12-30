@@ -1419,6 +1419,8 @@ bool _sameRecoveryState(
       first.nextLogEntryId != second.nextLogEntryId ||
       first.playerChangesUsed != second.playerChangesUsed ||
       first.timeoutsUsed != second.timeoutsUsed ||
+      first.timeoutStartedAtMilliseconds !=
+          second.timeoutStartedAtMilliseconds ||
       first.timeoutEndsAtMilliseconds != second.timeoutEndsAtMilliseconds ||
       first.completedSetWinner != second.completedSetWinner ||
       first.matchWinner != second.matchWinner ||
