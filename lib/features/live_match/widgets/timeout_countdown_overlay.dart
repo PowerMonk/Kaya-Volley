@@ -5,11 +5,13 @@ import '../../../app/kaya_theme.dart';
 class TimeoutCountdownOverlay extends StatelessWidget {
   const TimeoutCountdownOverlay({
     required this.remainingSeconds,
+    required this.remainingFraction,
     required this.onDismiss,
     super.key,
   });
 
   final int remainingSeconds;
+  final double remainingFraction;
   final VoidCallback onDismiss;
 
   @override
@@ -36,32 +38,41 @@ class TimeoutCountdownOverlay extends StatelessWidget {
                 ],
               ),
               child: DecoratedBox(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: KayaColors.blue.withValues(alpha: 0.25),
-                    width: 5,
-                  ),
-                ),
-                child: Center(
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 220),
-                    transitionBuilder: (child, animation) => FadeTransition(
-                      opacity: animation,
-                      child: ScaleTransition(scale: animation, child: child),
-                    ),
-                    child: Text(
-                      '$remainingSeconds',
-                      key: ValueKey(remainingSeconds),
-                      style: const TextStyle(
-                        color: KayaColors.ink,
-                        fontSize: 64,
-                        height: 1,
-                        fontWeight: FontWeight.w900,
-                        fontFeatures: [FontFeature.tabularFigures()],
+                decoration: BoxDecoration(shape: BoxShape.circle),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Positioned.fill(
+                      child: Padding(
+                        padding: const EdgeInsets.all(2),
+                        child: CircularProgressIndicator(
+                          value: remainingFraction,
+                          strokeWidth: 7,
+                          strokeCap: StrokeCap.round,
+                          color: KayaColors.orange,
+                          backgroundColor: KayaColors.blueSoft,
+                        ),
                       ),
                     ),
-                  ),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      transitionBuilder: (child, animation) => FadeTransition(
+                        opacity: animation,
+                        child: ScaleTransition(scale: animation, child: child),
+                      ),
+                      child: Text(
+                        '$remainingSeconds',
+                        key: ValueKey(remainingSeconds),
+                        style: const TextStyle(
+                          color: KayaColors.ink,
+                          fontSize: 64,
+                          height: 1,
+                          fontWeight: FontWeight.w900,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),

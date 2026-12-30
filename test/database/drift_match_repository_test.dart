@@ -650,20 +650,42 @@ void main() {
       final active = MatchEngine()
         ..restore((await matches.loadMatch(matchId))!.snapshot);
       final timeoutStartedAt = DateTime.utc(2027, 1, 1, 12);
+      active.placeCourtMarker(
+        const CourtLocation(
+          team: MatchTeam.rival,
+          position: CourtCoordinate(0.7, 0.4),
+          teamEndAtCapture: CourtEnd.right,
+        ),
+      );
+      expect(active.recordEvent(MatchEventType.kill), isTrue);
 
       expect(active.startTimeout(startedAt: timeoutStartedAt), isTrue);
       expect(active.state.timeoutsUsed, 1);
+      expect(
+        active.state.timeoutStartedAtMilliseconds,
+        timeoutStartedAt.millisecondsSinceEpoch,
+      );
       expect(
         active.state.timeoutEndsAtMilliseconds,
         timeoutStartedAt
             .add(const Duration(seconds: 30))
             .millisecondsSinceEpoch,
       );
+      expect(active.undo(), isTrue);
+      expect(active.state.timeoutsUsed, 1);
+      expect(
+        active.state.timeoutStartedAtMilliseconds,
+        timeoutStartedAt.millisecondsSinceEpoch,
+      );
       expect(active.startTimeout(startedAt: timeoutStartedAt), isFalse);
       await matches.saveSnapshot(matchId, active.snapshot());
 
       final reopened = (await matches.loadMatch(matchId))!;
       expect(reopened.snapshot.state.timeoutsUsed, 1);
+      expect(
+        reopened.snapshot.state.timeoutStartedAtMilliseconds,
+        timeoutStartedAt.millisecondsSinceEpoch,
+      );
       expect(
         reopened.snapshot.state.timeoutEndsAtMilliseconds,
         timeoutStartedAt
@@ -678,6 +700,7 @@ void main() {
       final nextSet = MatchEngine(initialState: setCompleteState);
       expect(nextSet.startNextSet(MatchTeam.rival, CourtEnd.right), isTrue);
       expect(nextSet.state.timeoutsUsed, 0);
+      expect(nextSet.state.timeoutStartedAtMilliseconds, isNull);
       expect(nextSet.state.timeoutEndsAtMilliseconds, isNull);
     },
   );
