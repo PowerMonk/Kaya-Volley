@@ -133,6 +133,42 @@ class MatchState {
     nextLogEntryId: nextLogEntryId,
   );
 
+  factory MatchState.newMatch({
+    required MatchSettings settings,
+    required Iterable<CourtPlayer> roster,
+    required Iterable<CourtPlayer> startingLineup,
+  }) {
+    final lineup = List<CourtPlayer>.of(startingLineup);
+    return MatchState(
+      kayaPoints: 0,
+      rivalPoints: 0,
+      kayaSets: 0,
+      rivalSets: 0,
+      setNumber: 1,
+      rotation: 1,
+      rotationTurns: 0,
+      rivalRotation: 1,
+      rallyCounter: 0,
+      activeRallyNumber: null,
+      kayaEnd: CourtEnd.left,
+      settings: settings,
+      firstServeTeamInSet: MatchTeam.kaya,
+      decidingSetEndsChanged: false,
+      completedSetWinner: null,
+      matchWinner: null,
+      completedSets: const [],
+      pendingMarker: null,
+      markerSequence: 0,
+      selectedPlayerNumber: null,
+      kayaServing: true,
+      playersAtPositions: lineup,
+      roster: roster,
+      startingLineup: lineup,
+      logEntries: const [],
+      nextLogEntryId: 1,
+    );
+  }
+
   factory MatchState.demo() {
     final events = [
       MatchEvent(
