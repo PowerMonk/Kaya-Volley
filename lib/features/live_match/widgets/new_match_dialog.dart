@@ -69,19 +69,47 @@ class _NewMatchDialogState extends State<NewMatchDialog> {
                   color: KayaColors.blueSoft,
                   borderRadius: BorderRadius.circular(13),
                 ),
-                child: Text(
-                  'Current settings and starting six will be used: best of '
-                  '${settings.matchSetCount}, ${settings.regularSetPoints} points '
-                  'for regular sets and ${settings.decidingSetPoints} for the '
-                  'deciding set, ${settings.maxTimeoutsPerSet} timeouts of '
-                  '${settings.timeoutSeconds}s, and ${settings.maxPlayerChanges} '
-                  'player changes per set. You can still change settings during the match.',
-                  style: const TextStyle(
-                    color: KayaColors.ink,
-                    fontSize: 10,
-                    height: 1.4,
-                    fontWeight: FontWeight.w600,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'CURRENT SETTINGS & STARTING SIX',
+                      style: TextStyle(
+                        color: KayaColors.blue,
+                        fontSize: 8,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.45,
+                      ),
+                    ),
+                    const SizedBox(height: 7),
+                    _SettingSummaryRow(
+                      label: 'Match format',
+                      value: 'Best of ${settings.matchSetCount}',
+                    ),
+                    _SettingSummaryRow(
+                      label: 'Set targets',
+                      value:
+                          '${settings.regularSetPoints} regular · ${settings.decidingSetPoints} deciding',
+                    ),
+                    _SettingSummaryRow(
+                      label: 'Timeouts',
+                      value:
+                          '${settings.maxTimeoutsPerSet} × ${settings.timeoutSeconds}s per set',
+                    ),
+                    _SettingSummaryRow(
+                      label: 'Player changes',
+                      value: '${settings.maxPlayerChanges} per set',
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'You can still change match settings during play.',
+                      style: TextStyle(
+                        color: KayaColors.muted,
+                        fontSize: 8,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               if (widget.currentMatchInProgress) ...[
@@ -114,4 +142,38 @@ class _NewMatchDialogState extends State<NewMatchDialog> {
       ],
     );
   }
+}
+
+class _SettingSummaryRow extends StatelessWidget {
+  const _SettingSummaryRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 2),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: const TextStyle(
+              color: KayaColors.ink,
+              fontSize: 9,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+        Text(
+          value,
+          style: const TextStyle(
+            color: KayaColors.ink,
+            fontSize: 9,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ],
+    ),
+  );
 }

@@ -417,6 +417,32 @@ void main() {
     );
   });
 
+  test('cancelled matches remain archived until permanently deleted', () async {
+    final matchId = await matches.createMatch(_draft(name: 'Cancelled match'));
+
+    await matches.archiveMatch(matchId);
+
+    expect(await matches.loadActive(), isNull);
+    expect(
+      (await matches.listMatches()).any((match) => match.id == matchId),
+      isFalse,
+    );
+    final archived = await matches.listMatches(includeArchived: true);
+    expect(
+      archived.singleWhere((match) => match.id == matchId).status,
+      StoredMatchStatus.archived,
+    );
+
+    await matches.deleteMatch(matchId);
+
+    expect(await matches.loadMatch(matchId), isNull);
+    expect(
+      (await matches.listMatches(includeArchived: true))
+          .any((match) => match.id == matchId),
+      isFalse,
+    );
+  });
+
   test('multiple matches remain listable and completed matches load', () async {
     final activeId = await matches.createMatch(_draft(name: 'Current match'));
     final completedState = MatchState.demo()
@@ -452,6 +478,42 @@ void main() {
       MatchTeam.kaya,
     );
   });
+
+  test(
+    'creating a match from a free board starts a clean saved match',
+    () async {
+      final settings = const MatchSettings(
+        matchSetCount: 3,
+        regularSetPoints: 25,
+        decidingSetPoints: 15,
+      );
+      final freshState = MatchState.newMatch(
+        settings: settings,
+        roster: mockStartingLineup,
+        startingLineup: mockStartingLineup,
+      );
+      final matchId = await matches.createMatch(
+        _draft(
+          name: 'Kaya vs North Club',
+          snapshot: MatchEngine(initialState: freshState).snapshot(),
+        ),
+      );
+
+      final reopened = (await matches.loadMatch(matchId))!;
+      expect(reopened.summary.status, StoredMatchStatus.inProgress);
+      expect(reopened.snapshot.state.kayaPoints, 0);
+      expect(reopened.snapshot.state.rivalPoints, 0);
+      expect(reopened.snapshot.state.kayaSets, 0);
+      expect(reopened.snapshot.state.rivalSets, 0);
+      expect(reopened.snapshot.state.setNumber, 1);
+      expect(reopened.snapshot.state.events, isEmpty);
+      expect(reopened.snapshot.state.settings.matchSetCount, 3);
+      expect(
+        reopened.snapshot.state.startingLineup.map((player) => player.number),
+        mockStartingLineup.map((player) => player.number),
+      );
+    },
+  );
 
   test(
     'match roster and starting six update the active court immediately',

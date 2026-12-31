@@ -9,6 +9,7 @@ class CourtPanel extends StatefulWidget {
   const CourtPanel({
     required this.playersAtPositions,
     required this.benchPlayers,
+    required this.rivalTeamName,
     required this.rotation,
     required this.rotationTurns,
     required this.kayaServing,
@@ -24,6 +25,8 @@ class CourtPanel extends StatefulWidget {
     required this.onSwapEnds,
     required this.onChangePlayers,
     required this.onTimeout,
+    required this.canCancelMatch,
+    required this.onCancelMatch,
     required this.onCourtTap,
     required this.onPlayerSelected,
     super.key,
@@ -31,6 +34,7 @@ class CourtPanel extends StatefulWidget {
 
   final List<CourtPlayer> playersAtPositions;
   final List<CourtPlayer> benchPlayers;
+  final String rivalTeamName;
   final int rotation;
   final int rotationTurns;
   final bool kayaServing;
@@ -46,6 +50,8 @@ class CourtPanel extends StatefulWidget {
   final VoidCallback onSwapEnds;
   final VoidCallback onChangePlayers;
   final VoidCallback onTimeout;
+  final bool canCancelMatch;
+  final VoidCallback onCancelMatch;
   final ValueChanged<CourtLocation> onCourtTap;
   final ValueChanged<int> onPlayerSelected;
 
@@ -145,6 +151,12 @@ class _CourtPanelState extends State<CourtPanel> {
                 onPressed: widget.onTimeout,
               ),
               const SizedBox(width: 6),
+              _CancelMatchButton(
+                compact: widget.compact,
+                enabled: widget.canCancelMatch,
+                onPressed: widget.onCancelMatch,
+              ),
+              const SizedBox(width: 6),
               _SwapEndsButton(
                 compact: widget.compact,
                 kayaEnd: widget.kayaEnd,
@@ -227,14 +239,18 @@ class _CourtPanelState extends State<CourtPanel> {
                       Expanded(
                         child: Center(
                           child: _CourtTeamLabel(
-                            widget.kayaEnd == CourtEnd.left ? 'KAYA' : 'RIVAL',
+                            widget.kayaEnd == CourtEnd.left
+                                ? 'KAYA'
+                                : widget.rivalTeamName,
                           ),
                         ),
                       ),
                       Expanded(
                         child: Center(
                           child: _CourtTeamLabel(
-                            widget.kayaEnd == CourtEnd.left ? 'RIVAL' : 'KAYA',
+                            widget.kayaEnd == CourtEnd.left
+                                ? widget.rivalTeamName
+                                : 'KAYA',
                           ),
                         ),
                       ),
@@ -890,6 +906,7 @@ class _ChangePlayerButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final phone = MediaQuery.sizeOf(context).shortestSide < 600;
     return Tooltip(
       message: enabled
           ? 'Substitute a player · $playerChangesUsed of $maximumPlayerChanges changes used'
@@ -907,7 +924,7 @@ class _ChangePlayerButton extends StatelessWidget {
             height: compact ? 40 : null,
             child: Padding(
               padding: EdgeInsets.symmetric(
-                horizontal: compact ? 8 : 10,
+                horizontal: compact ? (phone ? 6 : 8) : 10,
                 vertical: compact ? 0 : 8,
               ),
               child: Row(
@@ -918,16 +935,18 @@ class _ChangePlayerButton extends StatelessWidget {
                     color: Colors.white,
                     size: compact ? 14 : 16,
                   ),
-                  const SizedBox(width: 3),
-                  Text(
-                    'CHANGE',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: compact ? 7 : 8,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 0.35,
+                  if (!phone) ...[
+                    const SizedBox(width: 3),
+                    Text(
+                      'CHANGE',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: compact ? 7 : 8,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.35,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -987,16 +1006,80 @@ class _TimeoutButton extends StatelessWidget {
                     color: Colors.white,
                     size: compact ? 14 : 16,
                   ),
-                  const SizedBox(width: 3),
-                  Text(
-                    phone ? 'T/O' : 'TIMEOUT',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: compact ? 7 : 8,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 0.3,
+                  if (!phone) ...[
+                    const SizedBox(width: 3),
+                    Text(
+                      'TIMEOUT',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: compact ? 7 : 8,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.3,
+                      ),
                     ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CancelMatchButton extends StatelessWidget {
+  const _CancelMatchButton({
+    required this.compact,
+    required this.enabled,
+    required this.onPressed,
+  });
+
+  final bool compact;
+  final bool enabled;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final phone = MediaQuery.sizeOf(context).shortestSide < 600;
+    return Tooltip(
+      message: enabled
+          ? 'Cancel and archive this match'
+          : 'Only an in-progress saved match can be cancelled',
+      child: Material(
+        color: enabled ? KayaColors.red : KayaColors.muted,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          key: const ValueKey('cancel-match'),
+          onTap: enabled ? onPressed : null,
+          borderRadius: BorderRadius.circular(12),
+          child: SizedBox(
+            height: compact ? 40 : null,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: compact ? 7 : 10,
+                vertical: compact ? 0 : 8,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.cancel_outlined,
+                    color: Colors.white,
+                    size: compact ? 14 : 16,
                   ),
+                  if (!phone) ...[
+                    const SizedBox(width: 3),
+                    Text(
+                      'CANCEL',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: compact ? 7 : 8,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.3,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -1079,6 +1162,9 @@ class _CourtTeamLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      textAlign: TextAlign.center,
       style: TextStyle(
         color: KayaColors.ink.withValues(alpha: 0.72),
         fontSize: 9,
