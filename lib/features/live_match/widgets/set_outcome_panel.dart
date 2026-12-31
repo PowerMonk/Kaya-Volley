@@ -16,7 +16,7 @@ class SetOutcomePanel extends StatefulWidget {
     required this.nextSetFirstServer,
     required this.nextSetKayaEnd,
     required this.onStartNextSet,
-    required this.onViewHistory,
+    required this.onBackToCourt,
     super.key,
   });
 
@@ -31,7 +31,7 @@ class SetOutcomePanel extends StatefulWidget {
   final MatchTeam nextSetFirstServer;
   final CourtEnd nextSetKayaEnd;
   final void Function(MatchTeam firstServer, CourtEnd kayaEnd) onStartNextSet;
-  final VoidCallback onViewHistory;
+  final VoidCallback onBackToCourt;
 
   @override
   State<SetOutcomePanel> createState() => _SetOutcomePanelState();
@@ -226,10 +226,10 @@ class _SetOutcomePanelState extends State<SetOutcomePanel> {
                   width: double.infinity,
                   height: 46,
                   child: FilledButton.icon(
-                    key: const ValueKey('return-to-match-history'),
-                    onPressed: widget.onViewHistory,
-                    icon: const Icon(Icons.history_rounded),
-                    label: const Text('BACK TO MATCH HISTORY'),
+                    key: const ValueKey('back-to-court'),
+                    onPressed: widget.onBackToCourt,
+                    icon: const Icon(Icons.sports_volleyball_rounded),
+                    label: const Text('BACK TO COURT'),
                   ),
                 ),
               ],

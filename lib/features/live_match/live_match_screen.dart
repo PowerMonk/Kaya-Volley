@@ -15,6 +15,7 @@ import 'match_stats_screen.dart';
 import 'match_settings_screen.dart';
 import 'widgets/change_player_dialog.dart';
 import 'widgets/court_panel.dart';
+import 'widgets/new_match_dialog.dart';
 import 'widgets/quick_event_panel.dart';
 import 'widgets/set_outcome_panel.dart';
 import 'widgets/timeout_countdown_overlay.dart';
@@ -36,6 +37,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
   bool _isReady = false;
   String? _persistenceError;
   bool _fullCourtMode = false;
+  bool _showMatchWonPanel = true;
   bool _showTimeoutOverlay = false;
   Timer? _timeoutTicker;
   MatchState get _state => _engine.state;
@@ -94,7 +96,13 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
   @override
   void initState() {
     super.initState();
-    _engine = MatchEngine();
+    _engine = MatchEngine(
+      initialState: MatchState.newMatch(
+        settings: const MatchSettings(),
+        roster: mockStartingLineup,
+        startingLineup: mockStartingLineup,
+      ),
+    );
     _repository = widget.repository;
     unawaited(_restoreMatch());
   }
@@ -111,31 +119,6 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
       if (saved != null) {
         _matchId = saved.summary.id;
         _engine.restore(saved.snapshot);
-      } else {
-        final state = _engine.state;
-        _matchId = await _repository.createMatch(
-          NewMatchDraft(
-            name: 'Kaya demonstration match',
-            teams: [
-              MatchTeamDraft(
-                side: MatchTeam.kaya,
-                name: 'Kaya',
-                players: [
-                  for (final player in mockStartingLineup)
-                    MatchPlayerDraft(player: player),
-                ],
-              ),
-              const MatchTeamDraft(side: MatchTeam.rival, name: 'Rival'),
-            ],
-            initialSnapshot: _engine.snapshot(),
-            createdAt: DateTime.now(),
-            initialKayaSets: state.kayaSets,
-            initialRivalSets: state.rivalSets,
-            historyScope: 'imported_partial',
-            trackingStartKayaPoints: 10,
-            trackingStartRivalPoints: 10,
-          ),
-        );
       }
       _resumeTimeoutIfActive();
     } catch (error) {
@@ -179,18 +162,21 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
   }
 
   void _placeCourtMarker(CourtLocation location) {
+    if (_matchWinner != null) return;
     HapticFeedback.selectionClick();
     setState(() => _engine.placeCourtMarker(location));
     _persistMatch();
   }
 
   void _selectPlayer(int number) {
+    if (_matchWinner != null) return;
     HapticFeedback.selectionClick();
     setState(() => _engine.togglePlayerSelection(number));
     _persistMatch();
   }
 
   void _recordEvent(MatchEventType type) {
+    if (_matchWinner != null) return;
     HapticFeedback.selectionClick();
     var changed = false;
     setState(() => changed = _engine.recordEvent(type));
@@ -198,11 +184,13 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
   }
 
   void _swapCourtEnds() {
+    if (_matchWinner != null) return;
     setState(_engine.swapCourtEnds);
     _persistMatch();
   }
 
   Future<void> _changePlayer() async {
+    if (_matchWinner != null) return;
     final substitution = await showDialog<CourtSubstitution>(
       context: context,
       barrierDismissible: false,
@@ -237,6 +225,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
   }
 
   Future<void> _requestTimeout() async {
+    if (_matchWinner != null) return;
     if (_timeoutActive || _timeoutsUsed >= _settings.maxTimeoutsPerSet) return;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -282,6 +271,87 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
     }
     _startTimeoutTicker();
     _persistMatch();
+  }
+
+  Future<void> _startNewMatch() async {
+    await _pendingSave;
+    if (!mounted) return;
+    final opponentName = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => NewMatchDialog(
+        settings: _settings,
+        currentMatchInProgress: _matchId != null && _matchWinner == null,
+      ),
+    );
+    if (!mounted || opponentName == null) return;
+
+    final roster = List<CourtPlayer>.of(_state.roster);
+    final startingLineup = List<CourtPlayer>.of(_state.startingLineup);
+    final freshState = MatchState.newMatch(
+      settings: _settings,
+      roster: roster,
+      startingLineup: startingLineup,
+    );
+    final initialSnapshot = MatchEngine(initialState: freshState).snapshot();
+    final startingPositionByNumber = {
+      for (var index = 0; index < startingLineup.length; index++)
+        startingLineup[index].number: index + 1,
+    };
+
+    try {
+      final matchId = await _repository.createMatch(
+        NewMatchDraft(
+          name: 'Kaya vs $opponentName',
+          teams: [
+            MatchTeamDraft(
+              side: MatchTeam.kaya,
+              name: 'Kaya',
+              players: [
+                for (final player in roster)
+                  MatchPlayerDraft(
+                    player: player,
+                    startingPosition: startingPositionByNumber[player.number],
+                  ),
+              ],
+            ),
+            MatchTeamDraft(side: MatchTeam.rival, name: opponentName),
+          ],
+          initialSnapshot: initialSnapshot,
+          createdAt: DateTime.now(),
+          initialKayaSets: 0,
+          initialRivalSets: 0,
+          historyScope: 'full_from_zero',
+          trackingStartKayaPoints: 0,
+          trackingStartRivalPoints: 0,
+        ),
+      );
+      if (!mounted) return;
+      _timeoutTicker?.cancel();
+      _timeoutTicker = null;
+      setState(() {
+        _engine.restore(initialSnapshot);
+        _matchId = matchId;
+        _showTimeoutOverlay = false;
+        _showMatchWonPanel = true;
+        _fullCourtMode = false;
+        _persistenceError = null;
+      });
+    } catch (error) {
+      debugPrint('Could not start new match: $error');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not start a new match. Please try again.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  void _backToCourt() {
+    if (!_showMatchWonPanel) return;
+    setState(() => _showMatchWonPanel = false);
   }
 
   void _resumeTimeoutIfActive() {
@@ -345,20 +415,23 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
 
   Future<void> _openSettings() async {
     final matchId = _matchId;
-    if (matchId == null) return;
-    late final Set<int> reservedJerseyNumbers;
-    try {
-      reservedJerseyNumbers = await _repository.reservedJerseyNumbers(matchId);
-    } catch (error) {
-      debugPrint('Could not load match settings data: $error');
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not load match settings. Please try again.'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
+    Set<int> reservedJerseyNumbers = {};
+    if (matchId != null) {
+      try {
+        reservedJerseyNumbers = await _repository.reservedJerseyNumbers(
+          matchId,
+        );
+      } catch (error) {
+        debugPrint('Could not load match settings data: $error');
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not load match settings. Please try again.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
     }
     if (!mounted) return;
     final update = await Navigator.of(context).push<MatchSettingsResult>(
@@ -440,6 +513,9 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
     if (!_isReady) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
+    final showSetOutcome = _matchWinner != null
+        ? _showMatchWonPanel
+        : _completedSetWinner != null;
     return Scaffold(
       body: SafeArea(
         child: Stack(
@@ -465,6 +541,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                       onStats: _openStats,
                       onHeatmap: _openHeatmap,
                       onMatchHistory: _openMatchHistory,
+                      onNewMatch: _startNewMatch,
                       onSettings: _openSettings,
                       showCourtLayoutToggle: showCourtLayoutToggle,
                       fullCourtMode: _fullCourtMode,
@@ -479,8 +556,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                           compact ? 12 : 20,
                           compact ? 12 : 18,
                         ),
-                        child:
-                            _matchWinner != null || _completedSetWinner != null
+                        child: showSetOutcome
                             ? SetOutcomePanel(
                                 setNumber: _setNumber,
                                 matchSetCount: _settings.matchSetCount,
@@ -494,7 +570,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                     _firstServeTeamInSet.opposite,
                                 nextSetKayaEnd: _kayaEnd.opposite,
                                 onStartNextSet: _startNextSet,
-                                onViewHistory: _openMatchHistory,
+                                onBackToCourt: _backToCourt,
                               )
                             : showCourtLayoutToggle && _fullCourtMode
                             ? SingleChildScrollView(
@@ -725,6 +801,7 @@ class _MatchHeader extends StatelessWidget {
     required this.onStats,
     required this.onHeatmap,
     required this.onMatchHistory,
+    required this.onNewMatch,
     required this.onSettings,
     required this.showCourtLayoutToggle,
     required this.fullCourtMode,
@@ -742,6 +819,7 @@ class _MatchHeader extends StatelessWidget {
   final VoidCallback onStats;
   final VoidCallback onHeatmap;
   final VoidCallback onMatchHistory;
+  final VoidCallback onNewMatch;
   final VoidCallback onSettings;
   final bool showCourtLayoutToggle;
   final bool fullCourtMode;
@@ -773,6 +851,8 @@ class _MatchHeader extends StatelessWidget {
         SizedBox(width: compact ? 0 : 7),
         _HistoryButton(compact: compact, onPressed: onMatchHistory),
         SizedBox(width: compact ? 0 : 7),
+        _NewMatchButton(compact: compact, onPressed: onNewMatch),
+        SizedBox(width: compact ? 0 : 7),
         _SettingsButton(compact: compact, onPressed: onSettings),
       ],
     );
@@ -783,11 +863,11 @@ class _MatchHeader extends StatelessWidget {
         child: Row(
           children: [
             Expanded(
-              flex: compact ? 3 : 4,
+              flex: compact ? 3 : 2,
               child: _KayaBrand(compact: compact),
             ),
             Expanded(
-              flex: compact ? 6 : 5,
+              flex: compact ? 6 : 4,
               child: Center(
                 child: _ScoreBoard(
                   kayaPoints: kayaPoints,
@@ -800,7 +880,7 @@ class _MatchHeader extends StatelessWidget {
               ),
             ),
             Expanded(
-              flex: compact ? 3 : 4,
+              flex: compact ? 3 : 7,
               child: compact
                   ? SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
@@ -1233,6 +1313,53 @@ class _HistoryButton extends StatelessWidget {
                     'HISTORY',
                     style: TextStyle(
                       color: KayaColors.ink,
+                      fontSize: 8,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NewMatchButton extends StatelessWidget {
+  const _NewMatchButton({required this.compact, required this.onPressed});
+
+  final bool compact;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Start a new match',
+      child: Material(
+        color: KayaColors.blue,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          key: const ValueKey('open-new-match'),
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 6 : 12,
+              vertical: compact ? 9 : 10,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.add_rounded, color: Colors.white, size: 17),
+                if (!compact) ...[
+                  const SizedBox(width: 5),
+                  const Text(
+                    'NEW MATCH',
+                    style: TextStyle(
+                      color: Colors.white,
                       fontSize: 8,
                       fontWeight: FontWeight.w900,
                       letterSpacing: 0.4,
