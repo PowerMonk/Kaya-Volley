@@ -4,6 +4,7 @@ import '../../app/kaya_theme.dart';
 import 'data/match_repository.dart';
 import 'domain/live_match.dart';
 import 'domain/match_state.dart';
+import 'match_heatmap_screen.dart';
 import 'widgets/match_event_presentation.dart';
 import 'widgets/rally_court_map.dart';
 
@@ -29,11 +30,13 @@ class _MatchHistoryScreenState extends State<MatchHistoryScreen> {
 
   Future<void> _loadMatches() async {
     try {
-      final matches = await widget.repository.listMatches();
+      final matches = await widget.repository.listMatches(
+        includeArchived: true,
+      );
       if (!mounted) return;
       setState(() {
         _matches = matches
-            .where((match) => match.status == StoredMatchStatus.completed)
+            .where((match) => match.status != StoredMatchStatus.inProgress)
             .toList();
         _error = null;
         _isLoading = false;
@@ -66,6 +69,44 @@ class _MatchHistoryScreenState extends State<MatchHistoryScreen> {
     );
   }
 
+  Future<void> _confirmDelete(MatchSummary summary) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete this match?'),
+        content: Text(
+          '“${summary.name}” and all of its sets, event logs, and court markers will be permanently deleted. This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('KEEP MATCH'),
+          ),
+          FilledButton(
+            key: ValueKey('confirm-delete-match-${summary.id}'),
+            style: FilledButton.styleFrom(backgroundColor: KayaColors.red),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('DELETE PERMANENTLY'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    try {
+      await widget.repository.deleteMatch(summary.id);
+      await _loadMatches();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not delete the match. Please try again.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final compact = MediaQuery.sizeOf(context).shortestSide < 600;
@@ -76,7 +117,7 @@ class _MatchHistoryScreenState extends State<MatchHistoryScreen> {
             _HistoryPageHeader(
               compact: compact,
               title: 'MATCH HISTORY',
-              subtitle: 'Completed matches · ${_matches.length}',
+              subtitle: 'Completed and cancelled matches · ${_matches.length}',
               onBack: () => Navigator.of(context).pop(),
             ),
             Expanded(
@@ -86,7 +127,7 @@ class _MatchHistoryScreenState extends State<MatchHistoryScreen> {
                   ? _HistoryMessage(
                       icon: Icons.error_outline_rounded,
                       title: 'History unavailable',
-                      message: 'Could not load completed matches. Try again.',
+                      message: 'Could not load match history. Try again.',
                       action: FilledButton.tonal(
                         onPressed: () {
                           setState(() => _isLoading = true);
@@ -98,8 +139,8 @@ class _MatchHistoryScreenState extends State<MatchHistoryScreen> {
                   : _matches.isEmpty
                   ? const _HistoryMessage(
                       icon: Icons.history_rounded,
-                      title: 'No completed matches yet',
-                      message: 'Completed matches will appear here with their sets and rally timeline.',
+                      title: 'No saved matches yet',
+                      message: 'Completed and cancelled matches will appear here with their sets and rally timelines.',
                     )
                   : RefreshIndicator(
                       onRefresh: _loadMatches,
@@ -132,6 +173,7 @@ class _MatchHistoryScreenState extends State<MatchHistoryScreen> {
                               child: _CompletedMatchCard(
                                 summary: _matches[index],
                                 onTap: () => _openMatch(_matches[index]),
+                                onDelete: () => _confirmDelete(_matches[index]),
                               ),
                             ),
                           );
@@ -270,85 +312,130 @@ class _HistoryMessage extends StatelessWidget {
 }
 
 class _CompletedMatchCard extends StatelessWidget {
-  const _CompletedMatchCard({required this.summary, required this.onTap});
+  const _CompletedMatchCard({
+    required this.summary,
+    required this.onTap,
+    required this.onDelete,
+  });
 
   final MatchSummary summary;
   final VoidCallback onTap;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: KayaColors.surface,
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        key: ValueKey('completed-match-${summary.id}'),
-        onTap: onTap,
+    final archived = summary.status == StoredMatchStatus.archived;
+    return Container(
+      decoration: BoxDecoration(
+        color: KayaColors.surface,
         borderRadius: BorderRadius.circular(18),
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: KayaColors.line),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: KayaColors.blueSoft,
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: const Icon(
-                  Icons.sports_volleyball_rounded,
-                  color: KayaColors.blue,
-                  size: 21,
-                ),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      summary.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: KayaColors.ink,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w900,
+        border: Border.all(color: KayaColors.line),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(18),
+              child: InkWell(
+                key: ValueKey('completed-match-${summary.id}'),
+                onTap: onTap,
+                borderRadius: BorderRadius.circular(18),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: archived
+                              ? const Color(0xFFFFF0E9)
+                              : KayaColors.blueSoft,
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        child: Icon(
+                          archived
+                              ? Icons.cancel_outlined
+                              : Icons.sports_volleyball_rounded,
+                          color: archived ? KayaColors.orange : KayaColors.blue,
+                          size: 21,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '${summary.trackedTeamName}  ${summary.kayaSets}–${summary.rivalSets}  ${summary.opponentTeamName}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: KayaColors.blue,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
+                      const SizedBox(width: 11),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              summary.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: KayaColors.ink,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '${summary.trackedTeamName}  ${summary.kayaSets}–${summary.rivalSets}  ${summary.opponentTeamName}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: KayaColors.blue,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Row(
+                              children: [
+                                Text(
+                                  _dateLabel(summary.createdAt),
+                                  style: const TextStyle(
+                                    color: KayaColors.muted,
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                if (archived) ...[
+                                  const SizedBox(width: 8),
+                                  const Text(
+                                    'CANCELLED',
+                                    style: TextStyle(
+                                      color: KayaColors.orange,
+                                      fontSize: 7,
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: 0.4,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      _dateLabel(summary.createdAt),
-                      style: const TextStyle(
+                      const SizedBox(width: 5),
+                      const Icon(
+                        Icons.chevron_right_rounded,
                         color: KayaColors.muted,
-                        fontSize: 9,
-                        fontWeight: FontWeight.w600,
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-              const SizedBox(width: 8),
-              const Icon(Icons.chevron_right_rounded, color: KayaColors.muted),
-            ],
+            ),
           ),
-        ),
+          IconButton(
+            key: ValueKey('delete-history-match-${summary.id}'),
+            tooltip: 'Delete match permanently',
+            onPressed: onDelete,
+            color: KayaColors.red,
+            icon: const Icon(Icons.delete_outline_rounded),
+          ),
+        ],
       ),
     );
   }
@@ -424,6 +511,27 @@ class _MatchHistoryDetailScreenState extends State<MatchHistoryDetailScreen> {
     if (_timelineController.hasClients) _timelineController.jumpTo(0);
   }
 
+  Future<void> _openSetHeatmap() async {
+    final events = _eventsForSet
+        .where((item) => !item.undone)
+        .map((item) => item.event)
+        .toList(growable: false);
+    final result = _setResultFor(_selectedSet);
+    final lastEvent = events.lastOrNull;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => MatchHeatmapScreen(
+          kayaPoints: result?.kayaPoints ?? lastEvent?.kayaPointsAfter ?? 0,
+          rivalPoints: result?.rivalPoints ?? lastEvent?.rivalPointsAfter ?? 0,
+          kayaSets: widget.match.summary.kayaSets,
+          rivalSets: widget.match.summary.rivalSets,
+          setNumber: _selectedSet,
+          events: events,
+        ),
+      ),
+    );
+  }
+
   void _selectEvent(int index) {
     if (index < 0 || index >= _eventsForSet.length) return;
     setState(() => _selectedEventIndex = index);
@@ -451,8 +559,11 @@ class _MatchHistoryDetailScreenState extends State<MatchHistoryDetailScreen> {
             _HistoryPageHeader(
               compact: compact,
               title: widget.match.summary.name,
-              subtitle:
-                  '${widget.match.summary.trackedTeamName} vs ${widget.match.summary.opponentTeamName}',
+              subtitle: [
+                '${widget.match.summary.trackedTeamName} vs ${widget.match.summary.opponentTeamName}',
+                if (widget.match.summary.status == StoredMatchStatus.archived)
+                  'CANCELLED',
+              ].join(' · '),
               onBack: () => Navigator.of(context).pop(),
             ),
             Padding(
@@ -492,6 +603,13 @@ class _MatchHistoryDetailScreenState extends State<MatchHistoryDetailScreen> {
                       fontSize: 18,
                       fontWeight: FontWeight.w900,
                     ),
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton.filledTonal(
+                    key: ValueKey('history-heatmap-set-$_selectedSet'),
+                    tooltip: 'Open set $_selectedSet heatmap',
+                    onPressed: _openSetHeatmap,
+                    icon: const Icon(Icons.grid_4x4_rounded),
                   ),
                 ],
               ),

@@ -33,6 +33,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
   late final MatchEngine _engine;
   late final MatchRepository _repository;
   int? _matchId;
+  String _opponentTeamName = 'Rival';
   Future<void> _pendingSave = Future<void>.value();
   bool _isReady = false;
   String? _persistenceError;
@@ -118,6 +119,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
       final saved = await _repository.loadActive();
       if (saved != null) {
         _matchId = saved.summary.id;
+        _opponentTeamName = saved.summary.opponentTeamName;
         _engine.restore(saved.snapshot);
       }
       _resumeTimeoutIfActive();
@@ -332,6 +334,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
       setState(() {
         _engine.restore(initialSnapshot);
         _matchId = matchId;
+        _opponentTeamName = opponentName;
         _showTimeoutOverlay = false;
         _showMatchWonPanel = true;
         _fullCourtMode = false;
@@ -343,6 +346,69 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Could not start a new match. Please try again.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _cancelMatch() async {
+    final matchId = _matchId;
+    if (matchId == null || _matchWinner != null) return;
+    await _pendingSave;
+    if (!mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('Cancel this match?'),
+        content: Text(
+          'The Kaya vs $_opponentTeamName match and its current score and logs will be archived in Match History. You can delete it there later.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('KEEP MATCH'),
+          ),
+          FilledButton(
+            key: const ValueKey('confirm-cancel-match'),
+            style: FilledButton.styleFrom(backgroundColor: KayaColors.red),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('CANCEL & ARCHIVE'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+
+    try {
+      await _pendingSave;
+      if (!mounted) return;
+      await _repository.archiveMatch(matchId);
+      if (!mounted) return;
+      final freeBoard = MatchEngine(
+        initialState: MatchState.newMatch(
+          settings: _settings,
+          roster: _state.roster,
+          startingLineup: _state.startingLineup,
+        ),
+      ).snapshot();
+      _timeoutTicker?.cancel();
+      _timeoutTicker = null;
+      setState(() {
+        _engine.restore(freeBoard);
+        _matchId = null;
+        _opponentTeamName = 'Rival';
+        _showTimeoutOverlay = false;
+        _showMatchWonPanel = true;
+        _fullCourtMode = false;
+      });
+    } catch (error) {
+      debugPrint('Could not archive cancelled match: $error');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not cancel this match. Please try again.'),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -536,6 +602,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                       kayaSets: _kayaSets,
                       rivalSets: _rivalSets,
                       setNumber: _setNumber,
+                      rivalName: _opponentTeamName,
                       canUndo: _canUndo,
                       onUndo: _undo,
                       onStats: _openStats,
@@ -585,6 +652,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                       child: CourtPanel(
                                         playersAtPositions: _playersAtPositions,
                                         benchPlayers: _benchPlayers,
+                                        rivalTeamName: _opponentTeamName,
                                         rotation: _rotation,
                                         rotationTurns: _rotationTurns,
                                         kayaServing: _kayaServing,
@@ -604,6 +672,10 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                         onSwapEnds: _swapCourtEnds,
                                         onChangePlayers: _changePlayer,
                                         onTimeout: _requestTimeout,
+                                        canCancelMatch:
+                                            _matchId != null &&
+                                            _matchWinner == null,
+                                        onCancelMatch: _cancelMatch,
                                         onCourtTap: _placeCourtMarker,
                                         onPlayerSelected: _selectPlayer,
                                       ),
@@ -634,6 +706,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                     child: CourtPanel(
                                       playersAtPositions: _playersAtPositions,
                                       benchPlayers: _benchPlayers,
+                                      rivalTeamName: _opponentTeamName,
                                       rotation: _rotation,
                                       rotationTurns: _rotationTurns,
                                       kayaServing: _kayaServing,
@@ -653,6 +726,10 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                       onSwapEnds: _swapCourtEnds,
                                       onChangePlayers: _changePlayer,
                                       onTimeout: _requestTimeout,
+                                      canCancelMatch:
+                                          _matchId != null &&
+                                          _matchWinner == null,
+                                      onCancelMatch: _cancelMatch,
                                       onCourtTap: _placeCourtMarker,
                                       onPlayerSelected: _selectPlayer,
                                     ),
@@ -682,6 +759,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                     child: CourtPanel(
                                       playersAtPositions: _playersAtPositions,
                                       benchPlayers: _benchPlayers,
+                                      rivalTeamName: _opponentTeamName,
                                       rotation: _rotation,
                                       rotationTurns: _rotationTurns,
                                       kayaServing: _kayaServing,
@@ -701,6 +779,10 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                       onSwapEnds: _swapCourtEnds,
                                       onChangePlayers: _changePlayer,
                                       onTimeout: _requestTimeout,
+                                      canCancelMatch:
+                                          _matchId != null &&
+                                          _matchWinner == null,
+                                      onCancelMatch: _cancelMatch,
                                       onCourtTap: _placeCourtMarker,
                                       onPlayerSelected: _selectPlayer,
                                     ),
@@ -728,6 +810,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                     child: CourtPanel(
                                       playersAtPositions: _playersAtPositions,
                                       benchPlayers: _benchPlayers,
+                                      rivalTeamName: _opponentTeamName,
                                       rotation: _rotation,
                                       rotationTurns: _rotationTurns,
                                       kayaServing: _kayaServing,
@@ -747,6 +830,10 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                       onSwapEnds: _swapCourtEnds,
                                       onChangePlayers: _changePlayer,
                                       onTimeout: _requestTimeout,
+                                      canCancelMatch:
+                                          _matchId != null &&
+                                          _matchWinner == null,
+                                      onCancelMatch: _cancelMatch,
                                       onCourtTap: _placeCourtMarker,
                                       onPlayerSelected: _selectPlayer,
                                     ),
@@ -796,6 +883,7 @@ class _MatchHeader extends StatelessWidget {
     required this.kayaSets,
     required this.rivalSets,
     required this.setNumber,
+    required this.rivalName,
     required this.canUndo,
     required this.onUndo,
     required this.onStats,
@@ -814,6 +902,7 @@ class _MatchHeader extends StatelessWidget {
   final int kayaSets;
   final int rivalSets;
   final int setNumber;
+  final String rivalName;
   final bool canUndo;
   final VoidCallback onUndo;
   final VoidCallback onStats;
@@ -875,6 +964,7 @@ class _MatchHeader extends StatelessWidget {
                   kayaSets: kayaSets,
                   rivalSets: rivalSets,
                   setNumber: setNumber,
+                  rivalName: rivalName,
                   compact: compact,
                 ),
               ),
@@ -970,6 +1060,7 @@ class _ScoreBoard extends StatelessWidget {
     required this.kayaSets,
     required this.rivalSets,
     required this.setNumber,
+    required this.rivalName,
     required this.compact,
   });
 
@@ -978,6 +1069,7 @@ class _ScoreBoard extends StatelessWidget {
   final int kayaSets;
   final int rivalSets;
   final int setNumber;
+  final String rivalName;
   final bool compact;
 
   @override
@@ -1047,7 +1139,7 @@ class _ScoreBoard extends StatelessWidget {
         ),
         SizedBox(width: compact ? 8 : 13),
         _TeamScore(
-          name: 'RIVAL',
+          name: rivalName.toUpperCase(),
           sets: rivalSets,
           points: rivalPoints,
           scoreSize: scoreSize,
@@ -1083,6 +1175,8 @@ class _TeamScore extends StatelessWidget {
       children: [
         Text(
           name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: const TextStyle(
             color: KayaColors.ink,
             fontSize: 9,
