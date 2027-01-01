@@ -41,6 +41,8 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
   bool _showMatchWonPanel = true;
   bool _showTimeoutOverlay = false;
   Timer? _timeoutTicker;
+  Timer? _inactiveToastResetTimer;
+  int _inactiveActionToastsShown = 0;
   MatchState get _state => _engine.state;
   int get _kayaPoints => _state.kayaPoints;
   int get _rivalPoints => _state.rivalPoints;
@@ -111,7 +113,27 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
   @override
   void dispose() {
     _timeoutTicker?.cancel();
+    _inactiveToastResetTimer?.cancel();
     super.dispose();
+  }
+
+  void _showNoActiveMatchToast() {
+    if (!mounted || _inactiveActionToastsShown >= 3) return;
+    _inactiveActionToastsShown++;
+    _inactiveToastResetTimer?.cancel();
+    _inactiveToastResetTimer = Timer(const Duration(seconds: 4), () {
+      _inactiveActionToastsShown = 0;
+    });
+    final messenger = ScaffoldMessenger.of(context);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('Create a new match to use this control.'),
+          duration: Duration(seconds: 3),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
   }
 
   Future<void> _restoreMatch() async {
@@ -335,6 +357,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
         _engine.restore(initialSnapshot);
         _matchId = matchId;
         _opponentTeamName = opponentName;
+        _inactiveActionToastsShown = 0;
         _showTimeoutOverlay = false;
         _showMatchWonPanel = true;
         _fullCourtMode = false;
@@ -399,6 +422,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
         _engine.restore(freeBoard);
         _matchId = null;
         _opponentTeamName = 'Rival';
+        _inactiveActionToastsShown = 0;
         _showTimeoutOverlay = false;
         _showMatchWonPanel = true;
         _fullCourtMode = false;
@@ -639,6 +663,7 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
         _engine.restore(archivedMatch.snapshot);
         _matchId = matchId;
         _opponentTeamName = archivedMatch.summary.opponentTeamName;
+        _inactiveActionToastsShown = 0;
         _showTimeoutOverlay = false;
         _showMatchWonPanel = true;
         _fullCourtMode = false;
@@ -769,6 +794,8 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                             _matchId != null &&
                                             _matchWinner == null,
                                         onCancelMatch: _cancelMatch,
+                                        onUnavailableAction:
+                                            _showNoActiveMatchToast,
                                         onCourtTap: _placeCourtMarker,
                                         onPlayerSelected: _selectPlayer,
                                       ),
@@ -823,6 +850,8 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                           _matchId != null &&
                                           _matchWinner == null,
                                       onCancelMatch: _cancelMatch,
+                                      onUnavailableAction:
+                                          _showNoActiveMatchToast,
                                       onCourtTap: _placeCourtMarker,
                                       onPlayerSelected: _selectPlayer,
                                     ),
@@ -876,6 +905,8 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                           _matchId != null &&
                                           _matchWinner == null,
                                       onCancelMatch: _cancelMatch,
+                                      onUnavailableAction:
+                                          _showNoActiveMatchToast,
                                       onCourtTap: _placeCourtMarker,
                                       onPlayerSelected: _selectPlayer,
                                     ),
@@ -927,6 +958,8 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
                                           _matchId != null &&
                                           _matchWinner == null,
                                       onCancelMatch: _cancelMatch,
+                                      onUnavailableAction:
+                                          _showNoActiveMatchToast,
                                       onCourtTap: _placeCourtMarker,
                                       onPlayerSelected: _selectPlayer,
                                     ),

@@ -27,6 +27,7 @@ class CourtPanel extends StatefulWidget {
     required this.onTimeout,
     required this.canCancelMatch,
     required this.onCancelMatch,
+    required this.onUnavailableAction,
     required this.onCourtTap,
     required this.onPlayerSelected,
     super.key,
@@ -52,6 +53,7 @@ class CourtPanel extends StatefulWidget {
   final VoidCallback onTimeout;
   final bool canCancelMatch;
   final VoidCallback onCancelMatch;
+  final VoidCallback onUnavailableAction;
   final ValueChanged<CourtLocation> onCourtTap;
   final ValueChanged<int> onPlayerSelected;
 
@@ -132,16 +134,19 @@ class _CourtPanelState extends State<CourtPanel> {
               const SizedBox(width: 7),
               _ChangePlayerButton(
                 compact: widget.compact,
+                canUseMatchActions: widget.canCancelMatch,
                 enabled:
                     widget.benchPlayers.isNotEmpty &&
                     widget.playerChangesUsed < widget.maximumPlayerChanges,
                 playerChangesUsed: widget.playerChangesUsed,
                 maximumPlayerChanges: widget.maximumPlayerChanges,
                 onPressed: widget.onChangePlayers,
+                onUnavailable: widget.onUnavailableAction,
               ),
               const SizedBox(width: 6),
               _TimeoutButton(
                 compact: widget.compact,
+                canUseMatchActions: widget.canCancelMatch,
                 enabled:
                     !widget.timeoutActive &&
                     widget.timeoutsUsed < widget.maximumTimeouts,
@@ -149,12 +154,14 @@ class _CourtPanelState extends State<CourtPanel> {
                 timeoutsUsed: widget.timeoutsUsed,
                 maximumTimeouts: widget.maximumTimeouts,
                 onPressed: widget.onTimeout,
+                onUnavailable: widget.onUnavailableAction,
               ),
               const SizedBox(width: 6),
               _CancelMatchButton(
                 compact: widget.compact,
                 enabled: widget.canCancelMatch,
                 onPressed: widget.onCancelMatch,
+                onUnavailable: widget.onUnavailableAction,
               ),
               const SizedBox(width: 6),
               _SwapEndsButton(
@@ -892,33 +899,45 @@ class _BenchPlayerChip extends StatelessWidget {
 class _ChangePlayerButton extends StatelessWidget {
   const _ChangePlayerButton({
     required this.compact,
+    required this.canUseMatchActions,
     required this.enabled,
     required this.playerChangesUsed,
     required this.maximumPlayerChanges,
     required this.onPressed,
+    required this.onUnavailable,
   });
 
   final bool compact;
+  final bool canUseMatchActions;
   final bool enabled;
   final int playerChangesUsed;
   final int maximumPlayerChanges;
   final VoidCallback onPressed;
+  final VoidCallback onUnavailable;
 
   @override
   Widget build(BuildContext context) {
     final phone = MediaQuery.sizeOf(context).shortestSide < 600;
     return Tooltip(
-      message: enabled
+      message: !canUseMatchActions
+          ? 'Create a new match to use this control'
+          : enabled
           ? 'Substitute a player · $playerChangesUsed of $maximumPlayerChanges changes used'
           : playerChangesUsed >= maximumPlayerChanges
           ? 'Player-change limit reached for this set'
           : 'Bench is empty',
       child: Material(
-        color: enabled ? KayaColors.blue : KayaColors.muted,
+        color: canUseMatchActions && enabled
+            ? KayaColors.blue
+            : KayaColors.muted,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           key: const ValueKey('change-players'),
-          onTap: enabled ? onPressed : null,
+          onTap: !canUseMatchActions
+              ? onUnavailable
+              : enabled
+              ? onPressed
+              : null,
           borderRadius: BorderRadius.circular(12),
           child: SizedBox(
             height: compact ? 40 : null,
@@ -960,24 +979,30 @@ class _ChangePlayerButton extends StatelessWidget {
 class _TimeoutButton extends StatelessWidget {
   const _TimeoutButton({
     required this.compact,
+    required this.canUseMatchActions,
     required this.enabled,
     required this.timeoutActive,
     required this.timeoutsUsed,
     required this.maximumTimeouts,
     required this.onPressed,
+    required this.onUnavailable,
   });
 
   final bool compact;
+  final bool canUseMatchActions;
   final bool enabled;
   final bool timeoutActive;
   final int timeoutsUsed;
   final int maximumTimeouts;
   final VoidCallback onPressed;
+  final VoidCallback onUnavailable;
 
   @override
   Widget build(BuildContext context) {
     final phone = MediaQuery.sizeOf(context).shortestSide < 600;
-    final message = timeoutActive
+    final message = !canUseMatchActions
+        ? 'Create a new match to use this control'
+        : timeoutActive
         ? 'Timeout in progress'
         : timeoutsUsed >= maximumTimeouts
         ? 'Timeout limit reached for this set'
@@ -985,11 +1010,17 @@ class _TimeoutButton extends StatelessWidget {
     return Tooltip(
       message: message,
       child: Material(
-        color: enabled ? KayaColors.orange : KayaColors.muted,
+        color: canUseMatchActions && enabled
+            ? KayaColors.orange
+            : KayaColors.muted,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           key: const ValueKey('call-timeout'),
-          onTap: enabled ? onPressed : null,
+          onTap: !canUseMatchActions
+              ? onUnavailable
+              : enabled
+              ? onPressed
+              : null,
           borderRadius: BorderRadius.circular(12),
           child: SizedBox(
             height: compact ? 40 : null,
@@ -1033,11 +1064,13 @@ class _CancelMatchButton extends StatelessWidget {
     required this.compact,
     required this.enabled,
     required this.onPressed,
+    required this.onUnavailable,
   });
 
   final bool compact;
   final bool enabled;
   final VoidCallback onPressed;
+  final VoidCallback onUnavailable;
 
   @override
   Widget build(BuildContext context) {
@@ -1045,13 +1078,13 @@ class _CancelMatchButton extends StatelessWidget {
     return Tooltip(
       message: enabled
           ? 'Cancel and archive this match'
-          : 'Only an in-progress saved match can be cancelled',
+          : 'Create a new match to use this control',
       child: Material(
         color: enabled ? KayaColors.red : KayaColors.muted,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           key: const ValueKey('cancel-match'),
-          onTap: enabled ? onPressed : null,
+          onTap: enabled ? onPressed : onUnavailable,
           borderRadius: BorderRadius.circular(12),
           child: SizedBox(
             height: compact ? 40 : null,
