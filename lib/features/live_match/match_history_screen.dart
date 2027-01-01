@@ -244,7 +244,6 @@ class _HistoryPageHeader extends StatelessWidget {
                 ],
               ),
             ),
-            const Icon(Icons.history_rounded, color: KayaColors.blue),
           ],
         ),
       ),
@@ -613,13 +612,6 @@ class _MatchHistoryDetailScreenState extends State<MatchHistoryDetailScreen> {
                       fontWeight: FontWeight.w900,
                     ),
                   ),
-                  const SizedBox(width: 4),
-                  IconButton.filledTonal(
-                    key: ValueKey('history-heatmap-set-$_selectedSet'),
-                    tooltip: 'Open set $_selectedSet heatmap',
-                    onPressed: _openSetHeatmap,
-                    icon: const Icon(Icons.grid_4x4_rounded),
-                  ),
                 ],
               ),
             ),
@@ -662,7 +654,10 @@ class _MatchHistoryDetailScreenState extends State<MatchHistoryDetailScreen> {
                         children: [
                           Expanded(
                             flex: 5,
-                            child: _CourtEventPanel(selected: selected),
+                            child: _CourtEventPanel(
+                              selected: selected,
+                              onHeatmap: _openSetHeatmap,
+                            ),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -683,7 +678,10 @@ class _MatchHistoryDetailScreenState extends State<MatchHistoryDetailScreen> {
                         children: [
                           SizedBox(
                             height: 260,
-                            child: _CourtEventPanel(selected: selected),
+                            child: _CourtEventPanel(
+                              selected: selected,
+                              onHeatmap: _openSetHeatmap,
+                            ),
                           ),
                           const SizedBox(height: 9),
                           Expanded(
@@ -752,9 +750,10 @@ class _HistoryEvent {
 }
 
 class _CourtEventPanel extends StatelessWidget {
-  const _CourtEventPanel({required this.selected});
+  const _CourtEventPanel({required this.selected, required this.onHeatmap});
 
   final _HistoryEvent? selected;
+  final VoidCallback onHeatmap;
 
   @override
   Widget build(BuildContext context) {
@@ -767,9 +766,32 @@ class _CourtEventPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const _HistoryPanelTitle(
-            icon: Icons.sports_volleyball_rounded,
-            title: 'POINT LOCATION',
+          Row(
+            children: [
+              const Expanded(
+                child: _HistoryPanelTitle(
+                  icon: Icons.sports_volleyball_rounded,
+                  title: 'POINT LOCATION',
+                ),
+              ),
+              const Text(
+                'HEATMAP',
+                style: TextStyle(
+                  color: KayaColors.muted,
+                  fontSize: 8,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 0.4,
+                ),
+              ),
+              const SizedBox(width: 3),
+              IconButton.filledTonal(
+                key: const ValueKey('history-open-set-heatmap'),
+                tooltip: 'Open heatmap for this set',
+                visualDensity: VisualDensity.compact,
+                onPressed: onHeatmap,
+                icon: const Icon(Icons.grid_4x4_rounded, size: 17),
+              ),
+            ],
           ),
           const SizedBox(height: 8),
           _HistoryScoreboard(event: event),
