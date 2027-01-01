@@ -567,11 +567,104 @@ class _LiveMatchScreenState extends State<LiveMatchScreen> {
   Future<void> _openMatchHistory() async {
     await _pendingSave;
     if (!mounted) return;
-    await Navigator.of(context).push<void>(
+    final matchToResume = await Navigator.of(context).push<int>(
       MaterialPageRoute(
         builder: (context) => MatchHistoryScreen(repository: _repository),
       ),
     );
+    if (!mounted || matchToResume == null) return;
+    await _resumeArchivedMatch(matchToResume);
+  }
+
+  Future<void> _resumeArchivedMatch(int matchId) async {
+    await _pendingSave;
+    if (!mounted) return;
+    StoredMatch? currentActiveMatch;
+    var currentMatchWasArchived = false;
+    try {
+      final archivedMatch = await _repository.loadMatch(matchId);
+      if (!mounted) return;
+      if (archivedMatch == null ||
+          archivedMatch.summary.status != StoredMatchStatus.archived ||
+          archivedMatch.snapshot.state.matchWinner != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('This match is no longer available to resume.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+
+      final currentMatchId = _matchId;
+      if (currentMatchId != null &&
+          currentMatchId != matchId &&
+          _matchWinner == null) {
+        currentActiveMatch = await _repository.loadMatch(currentMatchId);
+        if (currentActiveMatch != null) {
+          if (!mounted) return;
+          final switchConfirmed = await showDialog<bool>(
+            context: context,
+            barrierDismissible: false,
+            builder: (context) => AlertDialog(
+              title: const Text('Switch to this match?'),
+              content: Text(
+                '“${currentActiveMatch!.summary.name}” will be archived with its current score and logs. You can resume it later from Match History.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: const Text('KEEP CURRENT MATCH'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: const Text('ARCHIVE & RESUME'),
+                ),
+              ],
+            ),
+          );
+          if (!mounted || switchConfirmed != true) return;
+        }
+      }
+
+      if (currentActiveMatch != null) {
+        await _repository.archiveMatch(currentActiveMatch.summary.id);
+        currentMatchWasArchived = true;
+      }
+      await _repository.saveSnapshot(matchId, archivedMatch.snapshot);
+      if (!mounted) return;
+      _timeoutTicker?.cancel();
+      _timeoutTicker = null;
+      setState(() {
+        _engine.restore(archivedMatch.snapshot);
+        _matchId = matchId;
+        _opponentTeamName = archivedMatch.summary.opponentTeamName;
+        _showTimeoutOverlay = false;
+        _showMatchWonPanel = true;
+        _fullCourtMode = false;
+        _persistenceError = null;
+      });
+      _resumeTimeoutIfActive();
+    } catch (error) {
+      if (currentMatchWasArchived && currentActiveMatch != null) {
+        try {
+          await _repository.saveSnapshot(
+            currentActiveMatch.summary.id,
+            currentActiveMatch.snapshot,
+          );
+        } catch (_) {
+          // Keep the original error visible; a rollback retry may also fail.
+        }
+      }
+      debugPrint('Could not resume archived match: $error');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not resume this match. Please try again.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   @override

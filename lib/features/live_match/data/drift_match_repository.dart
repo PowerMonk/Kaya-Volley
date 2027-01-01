@@ -825,6 +825,7 @@ class DriftMatchRepository implements MatchRepository {
     )..where((match) => match.id.equals(matchId))).write(
       MatchesCompanion(
         status: Value(status),
+        archivedAt: const Value(null),
         completedAt: Value(
           status == _completed ? (existing.completedAt ?? _now()) : null,
         ),

@@ -62,11 +62,13 @@ class _MatchHistoryScreenState extends State<MatchHistoryScreen> {
       );
       return;
     }
-    await Navigator.of(context).push<void>(
+    final matchToResume = await Navigator.of(context).push<int>(
       MaterialPageRoute(
         builder: (context) => MatchHistoryDetailScreen(match: match),
       ),
     );
+    if (!mounted || matchToResume == null) return;
+    Navigator.of(context).pop(matchToResume);
   }
 
   Future<void> _confirmDelete(MatchSummary summary) async {
@@ -455,6 +457,7 @@ class _MatchHistoryDetailScreenState extends State<MatchHistoryDetailScreen> {
   late final List<int> _setNumbers;
   late int _selectedSet;
   int _selectedEventIndex = 0;
+  bool _isResuming = false;
   final ScrollController _timelineController = ScrollController();
 
   MatchState get _state => widget.match.snapshot.state;
@@ -541,6 +544,12 @@ class _MatchHistoryDetailScreenState extends State<MatchHistoryDetailScreen> {
     _selectEvent(_selectedEventIndex + delta);
   }
 
+  Future<void> _resumeMatch() async {
+    if (_isResuming) return;
+    setState(() => _isResuming = true);
+    Navigator.of(context).pop(widget.match.summary.id);
+  }
+
   @override
   Widget build(BuildContext context) {
     final compact = MediaQuery.sizeOf(context).shortestSide < 600;
@@ -614,6 +623,31 @@ class _MatchHistoryDetailScreenState extends State<MatchHistoryDetailScreen> {
                 ],
               ),
             ),
+            if (widget.match.summary.status == StoredMatchStatus.archived &&
+                widget.match.snapshot.state.matchWinner == null)
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  compact ? 14 : 22,
+                  0,
+                  compact ? 14 : 22,
+                  9,
+                ),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton.icon(
+                    key: const ValueKey('resume-archived-match'),
+                    onPressed: _isResuming ? null : _resumeMatch,
+                    icon: _isResuming
+                        ? const SizedBox(
+                            width: 15,
+                            height: 15,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.play_arrow_rounded),
+                    label: const Text('RESUME MATCH'),
+                  ),
+                ),
+              ),
             Expanded(
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
